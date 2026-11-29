@@ -440,6 +440,7 @@ async function meScreen() {
       el('section', { class: 'panel' }, el('h2', {}, t('my_data')), el('p', {}, t('my_data_text')),
         el('div', { class: 'actions' },
           el('a', { class: 'btn quiet', href: '/api/me/export', download: 'haazri-my-data.json' }, icon('download'), el('span', {}, t('download'))),
+          el('a', { class: 'btn quiet', href: 'mic.html' }, icon('mic'), el('span', {}, t('voice_check'))),
           el('a', { class: 'btn quiet', href: 'check.html' }, icon('shield'), el('span', {}, t('system_check'))),
           button(t('sign_out'), 'quiet', action(async () => {
             await api('auth/signout', {});

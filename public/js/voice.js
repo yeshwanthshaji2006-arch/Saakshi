@@ -1,64 +1,216 @@
-// Speaking, listening, ringing and recording. Browser speech is the default.
-// Sarvam AI is used when the server has a key, and falls back on any error.
+// Speaking, listening and ringing. Browser speech is the default. Sarvam AI is
+// used when the server has a key, and falls back on any error.
+//
+// listen() rejects with one of these reasons, so the screen can say what is
+// really wrong: denied, nomic, busy, insecure, unsupported, language, network,
+// taken (another tab is using voice), silent (no sound at all from the
+// microphone), empty (sound, but no words), or stopped.
 
 export const Voice = (() => {
   const CODES = { hi: 'hi-IN', ta: 'ta-IN', en: 'en-IN' };
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const LISTEN_MS = 15000;
+  // Phones often let only one part of a page use the microphone. So only
+  // computers share one microphone stream with the recogniser.
+  const isPhone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+  const LISTEN_MS = 20000; // counted only once the microphone is really on
+  const START_MS = isPhone ? 30000 : 8000; // phones ask for permission at this point
+  const FINAL_MS = 1500;
+  // How long a pause ends an answer. A yes or no still leaves time for "but…".
+  const PAUSE = { answer: 1400, yesno: 1200 };
+  const SOUND_LEVEL = 0.02;
+  const SILENT_LEVEL = 0.00002; // a muted or wrong microphone, not just a quiet room
 
   let useSarvam = { speak: false, listen: false };
   let onNotice = () => {};
+  let onLevel = () => {};
   let stopSpeaking = () => {};
   let stopListening = () => {};
   let audioContext = null;
   let ringTimer = null;
-  let onLevel = () => {};
-  const isPhone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 
-  function setup({ sarvam, notice, level }) {
+  function setup({ sarvam, notice }) {
     useSarvam = { speak: sarvam, listen: sarvam };
     if (notice) onNotice = notice;
-    if (level) onLevel = level;
   }
 
   const canRecord = () => Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
   const canListen = () => Boolean(Recognition) || (useSarvam.listen && canRecord());
 
+  function getAudioContext() {
+    audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioContext.state === 'suspended') audioContext.resume();
+    return audioContext;
+  }
+
+  // ---- Microphone. One stream is shared by the level ring and the recogniser ----
+
+  let mic = null; // { stream, track, level(), peak, lastSound, stop() }
+  let micOpening = null;
+  let micHeld = false; // true for a whole call, so each answer starts at once
+
+  const MIC_PROBLEMS = {
+    NotAllowedError: 'denied', SecurityError: 'denied', NotFoundError: 'nomic', OverconstrainedError: 'nomic', NotReadableError: 'busy', AbortError: 'busy',
+  };
+
+  async function startMic() {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error(window.isSecureContext ? 'unsupported' : 'insecure');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+    } catch (error) {
+      throw new Error(MIC_PROBLEMS[error.name] || 'busy');
+    }
+    const [track] = stream.getAudioTracks();
+    const source = getAudioContext().createMediaStreamSource(stream);
+    const analyser = getAudioContext().createAnalyser();
+    analyser.fftSize = 1024;
+    source.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    const opened = {
+      stream,
+      track,
+      peak: 0,
+      lastSound: 0,
+      level() {
+        analyser.getFloatTimeDomainData(samples);
+        const level = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+        opened.peak = Math.max(opened.peak, level);
+        if (level > SOUND_LEVEL) opened.lastSound = Date.now();
+        return level;
+      },
+      stop() {
+        source.disconnect();
+        stream.getTracks().forEach((item) => item.stop());
+        if (mic === opened) mic = null;
+      },
+    };
+    return opened;
+  }
+
+  function openMic() {
+    if (mic?.track.readyState === 'live') return Promise.resolve(mic);
+    mic?.stop(); // it was unplugged, so open the new one
+    if (!micOpening) {
+      micOpening = startMic().then((opened) => {
+        mic = opened;
+        return opened;
+      }).finally(() => { micOpening = null; });
+    }
+    return micOpening;
+  }
+
+  // Call this when a call opens. Any problem is reported by listen() instead.
+  function holdMic() {
+    micHeld = true;
+    if (isPhone && !useSarvam.listen) return;
+    openMic().then(() => { if (!micHeld) releaseMic(); }, () => {});
+  }
+
+  function releaseMic() {
+    micHeld = false;
+    mic?.stop();
+  }
+
+  // Follows the real microphone level until the returned function is called.
+  function followLevel(opened) {
+    let running = true;
+    opened.peak = 0;
+    const timer = setInterval(() => onLevel(opened.level()), 50);
+    return () => {
+      if (!running) return;
+      running = false;
+      clearInterval(timer);
+      onLevel(0);
+    };
+  }
+
   // ---- Speaking ----
 
+  // Chrome loads its voices a moment after the page opens.
+  let voicesReady = null;
+  function loadVoices() {
+    voicesReady = voicesReady || new Promise((resolve) => {
+      if (speechSynthesis.getVoices().length) resolve();
+      else {
+        speechSynthesis.addEventListener('voiceschanged', resolve, { once: true });
+        setTimeout(resolve, 1000);
+      }
+    });
+    return voicesReady;
+  }
+
   function findVoice(lang) {
-    const voices = window.speechSynthesis?.getVoices() || [];
-    const matches = voices.filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith(lang));
+    const matches = speechSynthesis.getVoices().filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith(lang));
     return matches.find((v) => v.lang.replace('_', '-') === CODES[lang]) || matches[0] || null;
   }
 
-  function speakInBrowser(text, lang) {
-    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
-      onNotice('noVoice');
-      return Promise.resolve();
-    }
+  // Short parts, because Chrome's online voices can stop part way through long ones.
+  const sentences = (text) => text.match(/[^।.?!]+[।.?!]*\s*/gu) || [text];
+
+  function speakPart(text, voice, isStopped) {
     return new Promise((resolve) => {
       const utterance = new SpeechSynthesisUtterance(text);
-      const voice = findVoice(lang);
-      if (voice) utterance.voice = voice;
-      else if (speechSynthesis.getVoices().length) onNotice('noVoice');
-      utterance.lang = CODES[lang];
-      utterance.rate = 0.95;
-      // Some browsers never report the end, so never wait for ever.
-      const timer = setTimeout(() => finish(), 3000 + text.length * 130);
-      function finish() {
+      let timer = null;
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
         clearTimeout(timer);
         resolve();
-      }
-      stopSpeaking = () => {
+      };
+      const giveUp = () => {
         speechSynthesis.cancel();
         finish();
       };
+      utterance.voice = voice;
+      utterance.lang = voice.lang;
+      utterance.onstart = () => {
+        clearTimeout(timer);
+        timer = setTimeout(giveUp, 2500 + text.length * 150); // it never reported the end
+      };
       utterance.onend = finish;
       utterance.onerror = finish;
-      speechSynthesis.cancel();
+      stopSpeaking = () => {
+        isStopped.value = true;
+        giveUp();
+      };
+      // If it never starts, do not hold up the call. Another Haazri window may be
+      // talking, and Chrome speaks for one window at a time, so wait a few seconds.
+      timer = setTimeout(() => {
+        isStopped.value = true;
+        giveUp();
+      }, 6000);
       speechSynthesis.speak(utterance);
     });
+  }
+
+  async function speakInBrowser(text, lang) {
+    const stopped = { value: false };
+    let wake = () => {};
+    stopSpeaking = () => {
+      stopped.value = true;
+      wake();
+    };
+    const supported = Boolean(window.speechSynthesis && window.SpeechSynthesisUtterance);
+    if (supported) await loadVoices();
+    if (stopped.value) return;
+    const voice = supported && findVoice(lang);
+    if (!voice) {
+      // Nothing can be heard, so leave time to read the line on screen.
+      onNotice('noVoice');
+      await new Promise((resolve) => {
+        wake = resolve;
+        setTimeout(resolve, Math.min(4000, 800 + text.length * 40));
+      });
+      return;
+    }
+    speechSynthesis.cancel();
+    for (const part of sentences(text)) {
+      if (stopped.value) return;
+      await speakPart(part, voice, stopped);
+    }
   }
 
   async function speakWithSarvam(text, lang) {
@@ -104,179 +256,182 @@ export const Voice = (() => {
     await speakInBrowser(text, lang);
   }
 
-  // ---- Listening. Resolves with the words, or rejects with a reason ----
+  // ---- Listening in the browser. Words arrive live through onPartial ----
 
-  function listenInBrowser(lang, onPartial) {
+  const ERRORS = {
+    'not-allowed': 'denied', 'service-not-allowed': 'denied', 'audio-capture': 'nomic', network: 'network', 'language-not-supported': 'language', aborted: 'taken',
+  };
+
+  const tidy = (text) => text.replace(/\s+/g, ' ').trim();
+
+  function listenInBrowser(lang, opened, { quick, onPartial, onState }) {
     return new Promise((resolve, reject) => {
-      const recognition = new Recognition();
-      recognition.lang = CODES[lang];
-      recognition.interimResults = true;
-      recognition.continuous = false;
+      let track = opened?.track || null;
+      let recognition = null;
       let words = '';
-      let problem = 'empty';
-      let ended = false;
-      let timer = setTimeout(() => {
-        recognition.stop();
-        timer = setTimeout(() => finish(), 2500);
-      }, LISTEN_MS);
+      let problem = null;
+      let retries = 0;
+      let ending = false;
+      let done = false;
+      let isOn = false;
+      let pauseTimer = null;
+      let endTimer = setTimeout(() => end('busy'), START_MS);
+      const stopLevel = opened ? followLevel(opened) : () => {};
 
-      function finish() {
-        if (ended) return;
-        ended = true;
-        clearTimeout(timer);
+      function finish(reason) {
+        if (done) return;
+        done = true;
+        clearTimeout(pauseTimer);
+        clearTimeout(endTimer);
+        stopLevel();
         stopListening = () => {};
-        if (words.trim()) resolve(words.trim());
-        else reject(new Error(problem));
+        const text = tidy(words);
+        if (text && reason !== 'stopped') resolve(text);
+        else if ((reason === 'empty' || reason === 'busy') && opened && opened.peak < SILENT_LEVEL) reject(new Error('silent'));
+        else reject(new Error(reason));
       }
-      stopListening = () => {
-        words = '';
-        problem = 'stopped';
-        recognition.abort();
-        finish();
-      };
-      recognition.onresult = (event) => {
-        words = Array.from(event.results, (result) => result[0].transcript).join(' ');
-        onPartial(words);
-      };
-      recognition.onerror = (event) => {
-        if (['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(event.error)) problem = 'blocked';
-      };
-      recognition.onend = finish;
-      try {
-        recognition.start();
-      } catch {
-        finish();
-      }
-    });
-  }
 
-  // Shows the real microphone level while the browser listens. Phones often
-  // let only one part of a page use the microphone, so this is for computers.
-  async function startMeter() {
-    if (isPhone || !navigator.mediaDevices?.getUserMedia) return () => {};
-    let stopped = false;
-    let stopTracks = () => {};
-    const begin = async () => {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stopTracks = () => stream.getTracks().forEach((track) => track.stop());
-      if (stopped) {
-        stopTracks();
-        return;
+      // Asks Chrome for its final, corrected words, then finishes.
+      function end(reason = 'empty') {
+        if (ending || done) return;
+        ending = true;
+        clearTimeout(pauseTimer);
+        clearTimeout(endTimer);
+        endTimer = setTimeout(() => {
+          recognition.abort();
+          finish(reason);
+        }, FINAL_MS);
+        problem = problem || reason;
+        if (words) onState('finishing');
+        recognition.stop();
       }
-      const source = getAudioContext().createMediaStreamSource(stream);
-      const analyser = getAudioContext().createAnalyser();
-      source.connect(analyser);
-      const samples = new Float32Array(analyser.fftSize);
-      const draw = () => {
-        if (stopped) {
-          source.disconnect();
-          return;
+
+      // Ends the answer after a pause. If there is still sound, the words may
+      // just be late, so it waits a little longer (but not for ever).
+      function waitForPause(ms, extra = 3) {
+        clearTimeout(pauseTimer);
+        pauseTimer = setTimeout(() => {
+          if (extra && opened && Date.now() - opened.lastSound < 300) waitForPause(300, extra - 1);
+          else end();
+        }, ms);
+      }
+
+      function begin() {
+        recognition = new Recognition();
+        recognition.lang = CODES[lang];
+        recognition.interimResults = true;
+        recognition.continuous = true; // a short pause must not cut her off
+        recognition.onaudiostart = () => {
+          if (done || ending) return;
+          if (!isOn) {
+            isOn = true;
+            clearTimeout(endTimer);
+            endTimer = setTimeout(() => end(), LISTEN_MS);
+          }
+          onState('listening');
+        };
+        recognition.onspeechstart = () => { if (!done && !ending) onState('hearing'); };
+        recognition.onresult = (event) => {
+          if (done) return;
+          const before = tidy(words).toLowerCase();
+          words = Array.from(event.results, (result) => result[0].transcript).join(' ');
+          onPartial(tidy(words));
+          // Chrome often repeats the same words. Only new ones restart the wait.
+          if (!ending && words.trim() && tidy(words).toLowerCase() !== before) waitForPause(quick ? PAUSE.yesno : PAUSE.answer);
+        };
+        recognition.onerror = (event) => {
+          if (!done && !ending && event.error !== 'no-speech') problem = ERRORS[event.error] || 'busy';
+        };
+        recognition.onend = () => {
+          if (done) return;
+          if (ending) {
+            finish(problem || 'empty');
+            return;
+          }
+          // Some browsers cannot use a shared stream, so let them open their own.
+          const retryWithoutTrack = problem === 'nomic' && track;
+          if (retryWithoutTrack) track = null;
+          // Chrome can stop early after silence or a network blip. Try again a
+          // few times, but never fight another tab for the recogniser.
+          const canRetry = retryWithoutTrack || !problem || problem === 'network';
+          if (words.trim()) finish('empty'); // finish() keeps the words
+          else if (canRetry && retries < 2) {
+            retries += 1;
+            problem = null;
+            setTimeout(() => { if (!done) begin(); }, 150);
+          } else finish(problem || 'empty');
+        };
+        try {
+          if (track) recognition.start(track);
+          else recognition.start();
+        } catch {
+          if (!track) {
+            finish('busy');
+            return;
+          }
+          track = null;
+          recognition.onend = null;
+          begin();
         }
-        onLevel(readLevel(analyser, samples));
-        requestAnimationFrame(draw);
-      };
-      draw();
-    };
-    begin().catch(() => {});
-    return () => {
-      stopped = true;
-      stopTracks();
-      onLevel(0);
-    };
-  }
-
-  function readLevel(analyser, samples) {
-    analyser.getFloatTimeDomainData(samples);
-    return Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
-  }
-
-  function recordingType() {
-    return ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((type) => MediaRecorder.isTypeSupported(type));
-  }
-
-  // Starts a recording. Calling stop() gives the audio and frees the microphone.
-  async function record() {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const type = recordingType();
-    const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
-    const parts = [];
-    recorder.ondataavailable = (event) => event.data.size && parts.push(event.data);
-    const finished = new Promise((resolve) => { recorder.onstop = resolve; });
-    recorder.start();
-    return {
-      stream,
-      async stop() {
-        if (recorder.state !== 'inactive') recorder.stop();
-        await finished;
-        stream.getTracks().forEach((track) => track.stop());
-        return new Blob(parts, { type: recorder.mimeType });
-      },
-    };
-  }
-
-  // Resolves after she has spoken and then paused, or when the time is up.
-  function waitForPause(stream) {
-    const context = getAudioContext();
-    const source = context.createMediaStreamSource(stream);
-    const analyser = context.createAnalyser();
-    analyser.fftSize = 1024;
-    source.connect(analyser);
-    const samples = new Float32Array(analyser.fftSize);
-    const started = Date.now();
-    let lastSound = 0;
-    return new Promise((resolve) => {
-      const timer = setInterval(() => {
-        const level = readLevel(analyser, samples);
-        onLevel(level);
-        const now = Date.now();
-        if (level > 0.02) lastSound = now;
-        const paused = lastSound && now - lastSound > 1600;
-        const silent = !lastSound && now - started > 7000;
-        if (paused || silent || now - started > LISTEN_MS) done(Boolean(lastSound));
-      }, 100);
-      let finished = false;
-      function done(spoke) {
-        if (finished) return;
-        finished = true;
-        clearInterval(timer);
-        source.disconnect();
-        onLevel(0);
-        resolve(spoke);
       }
-      stopListening = () => done(false);
+
+      stopListening = () => {
+        if (done) return;
+        recognition.abort();
+        finish('stopped');
+      };
+      begin();
     });
   }
 
-  async function listenWithSarvam(lang) {
+  // ---- Listening with Sarvam AI. Words arrive after she stops speaking ----
+
+  function recordUntilPause(opened, { quick, onState }) {
+    return new Promise((resolve, reject) => {
+      const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((item) => MediaRecorder.isTypeSupported(item));
+      const recorder = new MediaRecorder(opened.stream, type ? { mimeType: type } : undefined);
+      const parts = [];
+      const started = Date.now();
+      let lastSound = 0;
+      let reason = 'empty';
+      opened.peak = 0;
+      const timer = setInterval(() => {
+        const level = opened.level();
+        const now = Date.now();
+        onLevel(level);
+        if (level > SOUND_LEVEL) {
+          if (!lastSound) onState('hearing');
+          lastSound = now;
+        }
+        const paused = lastSound && now - lastSound > (quick ? PAUSE.yesno : PAUSE.answer);
+        if (paused || (!lastSound && now - started > 8000) || now - started > LISTEN_MS) recorder.stop();
+      }, 50);
+      recorder.ondataavailable = (event) => event.data.size && parts.push(event.data);
+      recorder.onstop = () => {
+        clearInterval(timer);
+        onLevel(0);
+        if (reason === 'stopped') reject(new Error(reason));
+        else if (lastSound) resolve(new Blob(parts, { type: recorder.mimeType }));
+        else reject(new Error(opened.peak < SILENT_LEVEL ? 'silent' : 'empty'));
+      };
+      stopListening = () => {
+        reason = 'stopped';
+        if (recorder.state !== 'inactive') recorder.stop();
+      };
+      recorder.start();
+      onState('listening');
+    });
+  }
+
+  async function listenWithSarvam(lang, opened, options) {
+    const audio = await recordUntilPause(opened, options);
     let stopped = false;
-    let recording;
     stopListening = () => { stopped = true; };
-    try {
-      recording = await record();
-    } catch {
-      throw new Error('blocked');
-    }
-    if (stopped) {
-      await recording.stop();
-      throw new Error('stopped');
-    }
-    const pause = waitForPause(recording.stream);
-    const endWait = stopListening;
-    stopListening = () => {
-      stopped = true;
-      endWait();
-    };
-    const spoke = await pause;
-    const audio = await recording.stop();
-    if (stopped) throw new Error('stopped');
-    if (!spoke) throw new Error('empty');
+    options.onState('finishing');
     const form = new FormData();
     form.append('lang', lang);
     form.append('audio', audio, 'speech');
-    let response = null;
-    try {
-      response = await fetch('/api/stt', { method: 'POST', body: form });
-    } catch { /* handled below */ }
+    const response = await fetch('/api/stt', { method: 'POST', body: form }).catch(() => null);
     if (stopped) throw new Error('stopped');
     if (!response?.ok) throw new Error('sarvam');
     const { text } = await response.json();
@@ -284,31 +439,41 @@ export const Voice = (() => {
     return text.trim();
   }
 
-  async function listen(lang, onPartial = () => {}) {
+  // quick: true for a yes or no. onState is told "opening", "listening" (the
+  // microphone is really on), "hearing" (speech detected), then "finishing".
+  let latest = 0;
+
+  async function listen(lang, { quick = false, onPartial = () => {}, onState = () => {} } = {}) {
     stopListening();
     stopSpeaking();
-    if (useSarvam.listen && canRecord()) {
-      try {
-        return await listenWithSarvam(lang);
-      } catch (error) {
-        if (error.message !== 'sarvam') throw error;
-        useSarvam.listen = false;
-        onNotice('sarvamDown');
-        throw new Error('empty'); // ask her to repeat, using browser speech
+    latest += 1;
+    const mine = latest;
+    onState('opening');
+    const options = { quick, onPartial, onState };
+    let stopped = false;
+    stopListening = () => { stopped = true; };
+    if (!window.isSecureContext) throw new Error('insecure');
+    if (!canListen()) throw new Error('unsupported');
+    try {
+      const opened = isPhone && !useSarvam.listen ? null : await openMic();
+      if (stopped) throw new Error('stopped');
+      if (useSarvam.listen && canRecord()) {
+        try {
+          return await listenWithSarvam(lang, opened, options);
+        } catch (error) {
+          if (error.message !== 'sarvam') throw error;
+          useSarvam.listen = false;
+          onNotice('sarvamDown');
+          throw new Error('empty'); // ask her to repeat, using browser speech
+        }
       }
+      return await listenInBrowser(lang, opened, options);
+    } finally {
+      if (!micHeld && mine === latest) mic?.stop();
     }
-    if (!Recognition) throw new Error('blocked');
-    const stopMeter = await startMeter();
-    return listenInBrowser(lang, onPartial).finally(stopMeter);
   }
 
   // ---- Ringing ----
-
-  function getAudioContext() {
-    audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioContext.state === 'suspended') audioContext.resume();
-    return audioContext;
-  }
 
   function ringOnce() {
     const context = getAudioContext();
@@ -349,7 +514,7 @@ export const Voice = (() => {
     try {
       getAudioContext();
     } catch { /* no Web Audio: carry on without ring sound */ }
-    window.speechSynthesis?.getVoices();
+    if (window.speechSynthesis) loadVoices();
   }
 
   function stopAll() {
@@ -359,7 +524,24 @@ export const Voice = (() => {
   }
 
   return {
-    setup, setLevel: (fn) => { onLevel = fn; }, speak, listen, startRing, stopRing, unlock, stopAll, canListen,
+    setup,
+    speak,
+    listen,
+    holdMic,
+    releaseMic,
+    startRing,
+    stopRing,
+    unlock,
+    stopAll,
+    canListen,
     stopListening: () => stopListening(),
+    stopSpeaking: () => stopSpeaking(),
+    setLevel: (fn) => { onLevel = fn; },
+    micName: () => mic?.track.label || '',
+    async voiceName(lang) {
+      if (!window.speechSynthesis) return null;
+      await loadVoices();
+      return findVoice(lang)?.name || null;
+    },
   };
 })();

@@ -114,6 +114,10 @@ export async function loadMe() {
   if (!homes.some((h) => h.id === state.recordHome)) state.recordHome = homes[0]?.id || null;
 }
 
+// Says what is really wrong when listening fails.
+const VOICE_PROBLEMS = ['denied', 'nomic', 'busy', 'insecure', 'unsupported', 'language', 'network', 'taken', 'silent', 'empty'];
+export const voiceProblem = (reason) => t(`voice_${VOICE_PROBLEMS.includes(reason) ? reason : 'busy'}`);
+
 // ---- Short messages ----
 
 let toastTimer;

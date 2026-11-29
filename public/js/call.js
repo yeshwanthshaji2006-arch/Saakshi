@@ -3,7 +3,7 @@
 // first, and typing is always there as a backup.
 
 import { Voice } from './voice.js';
-import { el, icon, button, iconButton, state, t, toast, api, dayName, rupees } from './core.js';
+import { el, icon, button, iconButton, state, t, toast, api, dayName, rupees, voiceProblem } from './core.js';
 
 const DETAIL_ICONS = { home: 'home', task: 'task', hours: 'clock', amount: 'rupee', paid: 'rupee', date: 'calendar' };
 const FIELDS = {
@@ -94,7 +94,7 @@ export function ring({ title, subtitle, onAnswer }) {
 //   onEnd(lastResult)  -> called once, also when the person hangs up
 export async function runCall({ title, start, turn, onEnd = () => {} }) {
   Voice.unlock();
-  const orb = el('button', { type: 'button', class: 'orb', 'aria-label': t('tap_mic'), onclick: () => hear() }, icon('mic'));
+  const orb = el('button', { type: 'button', class: 'orb', 'aria-label': t('tap_mic'), onclick: tapMic }, icon('mic'));
   const status = el('p', { class: 'call-status', role: 'status' });
   const line = el('p', { class: 'call-line', 'aria-live': 'polite' });
   const gloss = el('p', { class: 'call-gloss', lang: 'en' });
@@ -119,13 +119,24 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
   let listenTurn = 0;
   let resolveAnswer = null;
   let last = null;
+  let wantsToSpeak = false; // she tapped the mic while Haazri was speaking
 
   function setMode(mode) {
     orb.className = `orb ${mode}`;
-    orb.disabled = mode !== 'ready' || !Voice.canListen();
+    orb.disabled = !['ready', 'speaking'].includes(mode) || !Voice.canListen();
     status.textContent = mode === 'ready' ? t(Voice.canListen() ? 'tap_mic' : 'voice_off') : t(mode);
     choices.inert = !resolveAnswer;
     input.disabled = !resolveAnswer;
+  }
+
+  // Tapping while Haazri speaks skips the rest and starts listening.
+  function tapMic() {
+    if (!orb.classList.contains('speaking')) {
+      hear();
+      return;
+    }
+    wantsToSpeak = true;
+    Voice.stopSpeaking();
   }
 
   function showTyping() {
@@ -139,7 +150,7 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
       resolveAnswer = resolve;
       input.value = '';
       heard.textContent = '';
-      if (Voice.canListen() && failures < 2) hear();
+      if (Voice.canListen() && (failures < 2 || wantsToSpeak)) hear();
       else {
         showTyping();
         setMode('ready');
@@ -171,10 +182,14 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
     listenTurn += 1;
     const mine = listenTurn;
     const active = () => screen.open && mine === listenTurn && resolveAnswer;
-    setMode('listening');
+    wantsToSpeak = false;
     Voice.setLevel((level) => orb.style.setProperty('--level', Math.min(1, level * 9).toFixed(2)));
     try {
-      const text = await Voice.listen(state.lang, (words) => { if (active()) heard.textContent = words; });
+      const text = await Voice.listen(state.lang, {
+        quick: last?.expect === 'yesno',
+        onPartial: (words) => { if (active()) heard.textContent = words; },
+        onState: (mode) => { if (active()) setMode(mode); },
+      });
       if (!active()) return;
       failures = 0;
       give(text, false);
@@ -184,11 +199,12 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
         setMode('ready');
         return;
       }
-      failures = error.message === 'blocked' ? 2 : failures + 1;
+      // Asking again only helps when nothing was heard. Anything else needs fixing.
+      failures = error.message === 'empty' ? failures + 1 : 2;
       if (failures >= 2) {
         showTyping();
         setMode('ready');
-        toast(t('voice_off'));
+        heard.textContent = voiceProblem(error.message);
         return;
       }
       setMode('speaking');
@@ -210,16 +226,22 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
     details.replaceChildren(...(result.draft?.type ? [detailCards(result.draft)] : []));
     showChoices(result.done ? {} : result);
     heard.textContent = '';
+    wantsToSpeak = false;
     for (const item of result.lines) {
       if (!screen.open) return;
       line.textContent = item.text;
       gloss.textContent = state.lang !== 'en' && item.english !== item.text ? item.english : '';
+      if (wantsToSpeak) continue; // still shows the last line, which is the question
       setMode('speaking');
       await Voice.speak(item.text, state.lang);
     }
   }
 
-  screen.onclose = () => onEnd(last);
+  screen.onclose = () => {
+    Voice.releaseMic();
+    onEnd(last);
+  };
+  Voice.holdMic(); // ready before the first question, so the first words are not lost
   setMode('thinking');
   try {
     await showResult(await start());

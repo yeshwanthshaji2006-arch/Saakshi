@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Haazri voice check</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/mic.js"></script>
+</head>
+<body class="document" >
+  <main class="paper">
+    <header class="paper-head"><img src="icon.svg" alt="" width="60" height="60"><div><h1>Voice check</h1><p>Find out what works and what doesn’t</p></div></header>
+    <p>This uses the same voice code as a call, and shows each step as it happens. Haazri doesn’t save anything. Chrome sends your speech to its online speech service.</p>
+    <div id="languages" class="picker" role="group" aria-label="Language"></div>
+    <div class="actions">
+      <button id="listen" class="btn primary big" type="button">Start speaking</button>
+      <button id="speak" class="btn quiet big" type="button">Hear Haazri</button>
+    </div>
+    <p id="status" class="lead" role="status">Choose a language, then tap Start speaking.</p>
+    <div class="meter" role="img" aria-label="Microphone level"><span id="level"></span></div>
+    <p id="words" class="mic-words" aria-live="polite"></p>
+    <dl id="facts" class="figures"></dl>
+    <details open><summary>What happened, and when</summary><ol id="log" class="mic-log"></ol></details>
+    <a href="./">Back to Haazri</a>
+  </main>
+  <footer class="banner">Prototype. Not an emergency service. Does not replace 112.</footer>
+</body>
+</html>

@@ -1,7 +1,7 @@
 // Before signing in: the first page, the try-it box, sign-up and sign-in.
 
 import { Voice } from './voice.js';
-import { LANGS, state, t, el, icon, button, iconButton, api, action, main, saveLang, toast, loadMe } from './core.js';
+import { LANGS, state, t, el, icon, button, iconButton, api, action, main, saveLang, toast, loadMe, voiceProblem } from './core.js';
 import { detailCards } from './call.js';
 
 let openApp = () => {};
@@ -89,6 +89,7 @@ export function showLanding() {
       el('div', {}, el('p', {}, t('why_text')),
         el('a', { href: 'https://www.ilo.org/node/747726', target: '_blank', rel: 'noopener noreferrer' }, t('why_source')))),
     el('nav', { class: 'site-links', 'aria-label': 'More' },
+      el('a', { href: 'mic.html' }, t('voice_check')),
       el('a', { href: 'check.html' }, t('system_check')),
       state.status.supportOn && el('a', { href: 'desk.html' }, t('desk'))));
 }
@@ -121,31 +122,15 @@ function tryBox() {
     }
   }
 
-  const mic = iconButton(t('try_speak'), 'mic', async () => {
-    if (mic.classList.contains('on')) {
-      Voice.stopListening();
-      return;
-    }
-    Voice.unlock();
-    if (!Voice.canListen()) {
-      toast(t('voice_off'));
-      input.focus();
-      return;
-    }
-    mic.classList.add('on');
-    try {
-      input.value = await Voice.listen(state.lang, (words) => { input.value = words; });
-      await understand();
-    } catch (error) {
-      if (error.message !== 'stopped') toast(t(error.message === 'blocked' ? 'voice_off' : 'not_heard'));
-    }
-    mic.classList.remove('on');
-  }, 'mic-btn');
-
-  input.addEventListener('input', () => {
+  // Also runs on each live word, so the details fill in while she speaks.
+  function understandSoon() {
     clearTimeout(typing);
     typing = setTimeout(understand, 250);
-  });
+  }
+
+  const mic = micButton(t('try_speak'), input, understand, understandSoon);
+
+  input.addEventListener('input', understandSoon);
   return el('section', { class: 'try-box' },
     el('h2', {}, t('try_title')),
     el('div', { class: 'try-input' }, input, mic),
@@ -179,26 +164,42 @@ function askRole(onPick, onBack, total) {
   askScreen({ question: t('ask_role'), step: 1, total, onBack, content: el('div', { class: 'roles' }, card('worker', 'task'), card('employer', 'home')) });
 }
 
-// A text box that also has a microphone button.
-export function voiceInput(props, onSpoken = () => {}) {
-  const input = el('input', { type: 'text', autocomplete: 'off', required: true, ...props });
-  const mic = iconButton(t('speak'), 'mic', async () => {
+// A microphone button that fills a text box live. Tap again to stop.
+function micButton(label, input, onSpoken, onPartial = () => {}) {
+  const mic = iconButton(label, 'mic', async () => {
     if (mic.classList.contains('on')) {
       Voice.stopListening();
       return;
     }
     Voice.unlock();
     mic.classList.add('on');
+    const { placeholder } = input;
+    const before = input.value;
+    input.value = '';
+    Voice.setLevel((level) => mic.style.setProperty('--level', Math.min(1, level * 9).toFixed(2)));
     try {
-      const words = await Voice.listen(state.lang, (partial) => { input.value = partial; });
+      const words = await Voice.listen(state.lang, {
+        onState: (mode) => { input.placeholder = t(mode); },
+        onPartial: (partial) => {
+          input.value = partial;
+          onPartial();
+        },
+      });
       input.value = words;
       onSpoken(words);
     } catch (error) {
-      if (error.message !== 'stopped') toast(t(error.message === 'blocked' ? 'voice_off' : 'not_heard'));
+      if (!input.value) input.value = before;
+      if (error.message !== 'stopped') toast(voiceProblem(error.message), 'bad');
     }
+    input.placeholder = placeholder;
     mic.classList.remove('on');
   }, 'mic-btn');
-  return { input, node: el('div', { class: 'voice-input' }, input, mic) };
+  return mic;
+}
+
+export function voiceInput(props, onSpoken = () => {}) {
+  const input = el('input', { type: 'text', autocomplete: 'off', required: true, ...props });
+  return { input, node: el('div', { class: 'voice-input' }, input, micButton(t('speak'), input, onSpoken)) };
 }
 
 function askName(onDone, onBack, step, total) {

@@ -43,11 +43,27 @@ Without Docker (Node.js 20.12 or newer): `npm ci`, then `npm start`. This also r
 
 **Typing is the backup.** A text box appears after two failed tries, or straight away if voice is not available. You can also tap **Type instead**. The record shows whether an employer's reply was spoken, or typed or tapped.
 
+### If voice does not work
+
+Open **Voice check** (`/mic.html`). It uses the same voice code as a call. It shows the microphone in use, its live level, your words as they arrive, the time of each step, and a clear message if something goes wrong.
+
+| Message | What to do |
+| --- | --- |
+| The microphone is blocked | Click the icon to the left of the web address, allow the microphone, then reload. Incognito windows ask separately |
+| No sound from your microphone | Choose the right microphone in Chrome (`chrome://settings/content/microphone`) or your device settings, and check that it is not muted |
+| The speech service could not be reached | Check your internet, VPN or firewall. Chrome's speech recognition works online |
+| Voice does not work in this browser | Use Google Chrome, not the browser inside VS Code |
+
+- **Wait for "Speak now".** Haazri does not listen while it is talking. To speak sooner, tap the mic.
+- **Pauses are fine.** Haazri waits about 1.4 seconds after the last new word, or 1.2 seconds for a yes or no.
+- **If both windows are on one computer, use headphones.** Otherwise, one window may hear the other.
+
 If your device has no Hindi or Tamil voice, Haazri shows its words on screen. You can install a voice in your device's language settings, or use Sarvam AI.
 
 ### See that it really works
 
 - **First page:** type or say any sentence. The live parser shows what it understood and how long it took. Haazri does not save it.
+- **Voice check (`/mic.html`):** shows your words arriving live, with the time of each step.
 - **System check (`/check.html`):** runs 14 checks on the real code with two test people. They use a separate temporary folder that is deleted afterwards, so they never mix with real records. The answers are text, so this does not test a microphone.
 - **Full history:** open any entry to see each change, its time and the start of its SHA-256 hash.
 
@@ -102,6 +118,7 @@ If your device has no Hindi or Tamil voice, Haazri shows its words on screen. Yo
 | `server/live.js` | Sends live updates using Server-Sent Events |
 | `server/i18n.js` | Almost every line Haazri speaks. The private support lines are in `safety.js` |
 | `server/providers.js` | Optional AI, Sarvam AI and Twilio services |
+| `public/js/voice.js` | Listening and speaking. On computers, one microphone connection is shared by the recogniser and the level ring, and stays open for the whole call |
 | `public/js/` | The app, written in plain JavaScript with no build step |
 
 ### How pay is worked out
@@ -198,7 +215,7 @@ When the worker gives a missed call, Haazri declines it and calls back after abo
 | --- | --- |
 | Accounts, invites, terms, records, pay, charts and certificates | Real, using only what people enter |
 | Ringing, replies and updates between screens | Real and live. A screen must be open to ring. Otherwise, entries wait in the inbox |
-| Voice in the app | Real, using Chrome or optional Sarvam AI. Automated tests used scripted speech, so test it with real voices |
+| Voice in the app | Real, using Chrome or optional Sarvam AI. Words appear live with Chrome. With Sarvam AI, they appear after you stop speaking. Chrome's real recogniser was tested with computer-made English speech, not a microphone or real people. Hindi and Tamil were tested only with scripted words |
 | Missed call in the app | The server really rings the same screen back, but it is not a phone network call |
 | Calls to real phones | Built with Twilio and tested only with a stand-in, never with a live account. Off unless set up |
 | AI understanding and Sarvam AI | Built and off unless set up. AI was tested with a stand-in. Sarvam AI has not been tested |
