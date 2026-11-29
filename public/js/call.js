@@ -200,7 +200,7 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
         return;
       }
       // Asking again only helps when nothing was heard. Anything else needs fixing.
-      failures = error.message === 'empty' ? failures + 1 : 2;
+      failures = ['empty', 'unheard'].includes(error.message) ? failures + 1 : 2;
       if (failures >= 2) {
         showTyping();
         setMode('ready');

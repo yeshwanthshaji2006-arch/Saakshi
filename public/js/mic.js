@@ -12,6 +12,8 @@ let lang = 'hi';
 let started = 0;
 let busy = false;
 let loudest = 0;
+let engine = 'Chrome';
+let aiProblem = '';
 
 const seconds = () => ((performance.now() - started) / 1000).toFixed(2);
 function log(text) {
@@ -23,7 +25,7 @@ async function showFacts() {
   const voice = await Voice.voiceName(lang);
   const rows = [
     ['Secure page (needed for the mic)', window.isSecureContext ? 'Yes' : 'No. Use localhost or https'],
-    ['Speech recognition', Voice.canListen() ? 'Available' : 'Not available. Use Chrome'],
+    ['Words are recognised by', Voice.canListen() ? engine : 'Nothing available. Use Chrome'],
     [`Voice for ${LANGS[lang]}`, voice || 'None. Haazri shows its words instead'],
     ['Microphone in use', Voice.micName() || 'Shown after you start'],
     ['Loudest sound heard', loudest ? `${Math.round(loudest * 1000) / 10}%` : 'None yet'],
@@ -50,6 +52,47 @@ Voice.setLevel((level) => {
   $('level').style.width = `${Math.min(100, level * 500)}%`;
 });
 
+async function checkEngine() {
+  const response = await fetch('/api/status').catch(() => null);
+  const status = response?.ok ? await response.json() : null;
+  const hasKey = status?.providers.speech === 'Sarvam AI';
+  Voice.setup({
+    sarvam: Boolean(hasKey && status.signedIn),
+    notice(key, detail) {
+      if (key !== 'sarvamDown') return;
+      aiProblem = detail || 'It could not be reached.';
+      log(`Sarvam AI did not work. ${aiProblem}`);
+    },
+  });
+  if (!hasKey) engine = 'Chrome only (no Sarvam AI key)';
+  else engine = status.signedIn ? 'Sarvam AI' : 'Chrome only. Sign in to Haazri to test Sarvam AI';
+}
+
+$('sample').addEventListener('click', async () => {
+  if (busy) return;
+  Voice.unlock();
+  busy = true;
+  loudest = 0;
+  let url = null;
+  try {
+    $('status').textContent = 'Recording for 4 seconds. Speak now…';
+    url = URL.createObjectURL(await Voice.recordSample(4000));
+    $('status').textContent = 'Playing it back. Is your voice clear?';
+    const audio = new Audio(url);
+    await audio.play();
+    await new Promise((resolve) => {
+      audio.onended = resolve;
+      audio.onerror = resolve;
+    });
+    $('status').textContent = 'If that was quiet, broken or silent, try another microphone. If it was clear, the microphone is fine.';
+  } catch (error) {
+    $('status').textContent = voiceProblem(error.message);
+  }
+  if (url) URL.revokeObjectURL(url);
+  await showFacts();
+  busy = false;
+});
+
 $('listen').addEventListener('click', async () => {
   if (busy) {
     Voice.stopAll();
@@ -60,6 +103,8 @@ $('listen').addEventListener('click', async () => {
   started = performance.now();
   loudest = 0;
   let updates = 0;
+  aiProblem = '';
+  const usesAI = Voice.usesAI();
   $('log').replaceChildren();
   $('words').textContent = '';
   $('listen').textContent = 'Stop';
@@ -78,10 +123,12 @@ $('listen').addEventListener('click', async () => {
       },
     });
     $('words').textContent = text;
-    $('status').textContent = `It works. ${updates} live updates, finished in ${seconds()} seconds.`;
+    $('status').textContent = aiProblem
+      ? `Sarvam AI did not work, so Chrome’s words were used. ${aiProblem}`
+      : `It works with ${usesAI ? 'Sarvam AI' : 'Chrome'}. ${updates} live updates, finished in ${seconds()} seconds.`;
     log(`Final words: ${text}`);
   } catch (error) {
-    const message = error.message === 'stopped' ? 'Stopped.' : voiceProblem(error.message);
+    const message = error.message === 'stopped' ? 'Stopped.' : [aiProblem && `Sarvam AI did not work. ${aiProblem}`, voiceProblem(error.message)].filter(Boolean).join(' ');
     $('status').textContent = message;
     log(`${message} (${error.message})`);
   }
@@ -103,4 +150,4 @@ $('speak').addEventListener('click', async () => {
 });
 
 showLanguages();
-showFacts();
+checkEngine().catch(() => {}).then(showFacts);

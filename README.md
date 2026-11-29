@@ -54,9 +54,21 @@ Open **Voice check** (`/mic.html`). It uses the same voice code as a call. It sh
 | The speech service could not be reached | Check your internet, VPN or firewall. Chrome's speech recognition works online |
 | Voice does not work in this browser | Use Google Chrome, not the browser inside VS Code |
 
+- **If the bar moves but no words appear:** tap **Hear my mic**. If your voice sounds quiet or broken, try another microphone. If it sounds clear, check that you are speaking the chosen language. If that does not help, turn on AI recognition. Haazri also tries Chrome's normal microphone connection by itself after about 4 seconds.
 - **Wait for "Speak now".** Haazri does not listen while it is talking. To speak sooner, tap the mic.
 - **Pauses are fine.** Haazri waits about 1.4 seconds after the last new word, or 1.2 seconds for a yes or no.
 - **If both windows are on one computer, use headphones.** Otherwise, one window may hear the other.
+
+### Turn on AI speech recognition (optional)
+
+Sarvam AI is built for Indian languages. It may understand Hindi, Tamil and mixed speech better than Chrome, but it can still make mistakes. Haazri still reads every entry back before saving it.
+
+1. Create an API key at [dashboard.sarvam.ai](https://dashboard.sarvam.ai). Check your credits and the [current prices](https://www.sarvam.ai/api-pricing). Recognising and speaking both use credits.
+2. If you do not have a `.env` file, copy `.env.example` to `.env`. Then add your key after `SARVAM_API_KEY=`, with no spaces or quotes. Never share or commit this file.
+3. Restart Haazri: `npm start`, or `docker compose up -d --force-recreate` with Docker.
+4. Sign in, then open **Me** and **Voice check**. **Words are recognised by** should say **Sarvam AI**. Tap **Start speaking** to test it.
+
+On computers, Chrome shows live words while you speak, then Sarvam AI gives the final words. On phones, words appear after you stop. If Sarvam AI fails, Haazri uses Chrome's words if it has them, or asks the person to repeat. After two failures in a row, it uses only Chrome until the page is reloaded. Haazri also uses Sarvam AI to speak, including in Tamil.
 
 If your device has no Hindi or Tamil voice, Haazri shows its words on screen. You can install a voice in your device's language settings, or use Sarvam AI.
 
@@ -202,7 +214,7 @@ When the worker gives a missed call, Haazri declines it and calls back after abo
 - **Phone numbers are not verified.** Someone could sign up with another person's number. There is no way to reset a forgotten PIN.
 - **Haazri cannot tell who is speaking.** Anyone using a signed-in device or answering a call could reply.
 - **Phones need `https`.** Without it, the microphone is blocked and passwords are not protected on the network.
-- **Speech services hear the whole call, including the private sentence.** Chrome, Sarvam AI or Twilio receives the speech before Haazri can check it, and may keep its own logs. A real service needs speech recognition that it controls.
+- **Speech services hear the whole call, including the private sentence.** Chrome, Sarvam AI or Twilio receives the speech before Haazri can check it, and may keep its own logs. With Sarvam AI on a computer, both Chrome and Sarvam AI usually receive it. A real service needs speech recognition that it controls.
 - **The signal can be missed.** The reserved question is the only sign that it worked, and there is no backup plan. Telling everyone about this feature could also make employers suspicious of the calls.
 - **The server's data needs more protection.** Accounts and work records are not encrypted. Unless you set `SUPPORT_KEY`, the support key is in the same data folder as the support data. Support data is not deleted on a schedule.
 - **It runs on one server.** Data is saved in JSON files and there are no automatic backups, so this suits a small pilot, not a large service.
@@ -215,10 +227,10 @@ When the worker gives a missed call, Haazri declines it and calls back after abo
 | --- | --- |
 | Accounts, invites, terms, records, pay, charts and certificates | Real, using only what people enter |
 | Ringing, replies and updates between screens | Real and live. A screen must be open to ring. Otherwise, entries wait in the inbox |
-| Voice in the app | Real, using Chrome or optional Sarvam AI. Words appear live with Chrome. With Sarvam AI, they appear after you stop speaking. Chrome's real recogniser was tested with computer-made English speech, not a microphone or real people. Hindi and Tamil were tested only with scripted words |
+| Voice in the app | Real, using Chrome or optional Sarvam AI. With Sarvam AI on a computer, Chrome shows live words and Sarvam AI gives the final ones. On phones, Sarvam AI's words appear after you stop speaking. Chrome's real recogniser was tested with computer-made English speech, not a microphone or real people. Hindi and Tamil were tested only with scripted words |
 | Missed call in the app | The server really rings the same screen back, but it is not a phone network call |
 | Calls to real phones | Built with Twilio and tested only with a stand-in, never with a live account. Off unless set up |
-| AI understanding and Sarvam AI | Built and off unless set up. AI was tested with a stand-in. Sarvam AI has not been tested |
+| AI understanding and Sarvam AI | Built and off unless set up. Both were tested with stand-ins, never with live accounts |
 | Private support | Practice only. No real help is sent |
 
 **Haazri is a prototype, not an emergency service. It does not replace 112, and it never contacts the police.**

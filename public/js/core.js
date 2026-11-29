@@ -115,7 +115,7 @@ export async function loadMe() {
 }
 
 // Says what is really wrong when listening fails.
-const VOICE_PROBLEMS = ['denied', 'nomic', 'busy', 'insecure', 'unsupported', 'language', 'network', 'taken', 'silent', 'empty'];
+const VOICE_PROBLEMS = ['denied', 'nomic', 'busy', 'insecure', 'unsupported', 'language', 'network', 'taken', 'silent', 'unheard', 'empty'];
 export const voiceProblem = (reason) => t(`voice_${VOICE_PROBLEMS.includes(reason) ? reason : 'busy'}`);
 
 // ---- Short messages ----

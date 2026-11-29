@@ -12,10 +12,11 @@
 <body class="document" >
   <main class="paper">
     <header class="paper-head"><img src="icon.svg" alt="" width="60" height="60"><div><h1>Voice check</h1><p>Find out what works and what doesn’t</p></div></header>
-    <p>This uses the same voice code as a call, and shows each step as it happens. Haazri doesn’t save anything. Chrome sends your speech to its online speech service.</p>
+    <p>This uses the same voice code as a call, and shows each step as it happens. Haazri doesn’t save anything. <strong>Start speaking</strong> sends your speech to Chrome’s online service, and to Sarvam AI if it is on. <strong>Hear my mic</strong> records 4 seconds and plays them back. That recording stays on this page.</p>
     <div id="languages" class="picker" role="group" aria-label="Language"></div>
     <div class="actions">
       <button id="listen" class="btn primary big" type="button">Start speaking</button>
+      <button id="sample" class="btn quiet big" type="button">Hear my mic</button>
       <button id="speak" class="btn quiet big" type="button">Hear Haazri</button>
     </div>
     <p id="status" class="lead" role="status">Choose a language, then tap Start speaking.</p>

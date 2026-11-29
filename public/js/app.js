@@ -140,8 +140,8 @@ async function start() {
   if (status) state.status = status;
   Voice.setup({
     sarvam: false, // turned on after signing in, because it needs an account
-    notice(key) {
-      const text = t(key === 'noVoice' ? 'no_voice' : 'sarvam_down');
+    notice(key, detail = '') {
+      const text = [t(key === 'noVoice' ? 'no_voice' : 'sarvam_down'), detail].filter(Boolean).join(' ');
       if (!shownNotices.has(text)) toast(text);
       shownNotices.add(text);
     },

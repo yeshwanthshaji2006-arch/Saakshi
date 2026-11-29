@@ -457,6 +457,36 @@ test('providers: the LLM is used when valid, and falls back when it fails', asyn
   }
 });
 
+test('speech: Sarvam AI gets the right request, and each problem has a clear message', async () => {
+  let sent = null;
+  const ask = (reply) => createProviders({ SARVAM_API_KEY: 'secret-key' }, async (url, options) => {
+    sent = { url, ...options };
+    return reply();
+  });
+  const audio = { buffer: Buffer.from('sound'), mimetype: 'audio/webm;codecs=opus' };
+  const good = ask(() => ({ ok: true, json: async () => ({ transcript: 'आज खाना बनाया' }) }));
+  assert.equal(await good.speechToText(audio, 'hi'), 'आज खाना बनाया');
+  assert.equal(sent.url, 'https://api.sarvam.ai/speech-to-text');
+  assert.equal(sent.headers['api-subscription-key'], 'secret-key');
+  assert.deepEqual(['model', 'mode', 'language_code'].map((k) => sent.body.get(k)), ['saaras:v4', 'transcribe', 'hi-IN']);
+  assert.deepEqual([sent.body.get('file').name, sent.body.get('file').type], ['speech.webm', 'audio/webm']);
+
+  const { warn } = console;
+  const logged = [];
+  console.warn = (text) => logged.push(text);
+  try {
+    const refuse = (status, code) => ask(() => ({ ok: false, status, json: async () => ({ error: { code, message: 'private detail' } }) }));
+    for (const [status, code, message] of [[402, '', /credits/], [403, 'invalid_api_key_error', /API key/], [429, 'insufficient_quota_error', /credits/],
+      [429, 'rate_limit_exceeded_error', /too many requests/], [400, 'invalid_request_error', /could not use/], [500, '', /problem right now/]]) {
+      await assert.rejects(refuse(status, code).speechToText(audio, 'hi'), message);
+    }
+    await assert.rejects(ask(() => { throw new Error('offline'); }).speechToText(audio, 'hi'), /could not be reached/);
+  } finally {
+    console.warn = warn;
+  }
+  assert.ok(!logged.join().includes('secret-key') && !logged.join().includes('private detail'));
+});
+
 test('phone: a missed call is declined, called back, and runs the whole call', async () => {
   const placed = [];
   const number = String(phones + 1); // the first person made below

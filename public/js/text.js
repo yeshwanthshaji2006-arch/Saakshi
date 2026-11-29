@@ -24,7 +24,7 @@ export const TEXT = {
   service_understanding: ['समझ', 'புரிதல்', 'Understanding'],
   service_phone: ['फ़ोन', 'ஃபோன்', 'Phone'],
   no_voice: ['इस फ़ोन में इस भाषा की आवाज़ नहीं है। शब्द स्क्रीन पर पढ़िए।', 'இந்தக் கருவியில் இந்த மொழிக்கான குரல் இல்லை. திரையில் படியுங்கள்.', 'This device has no voice for this language. Read the words on screen.'],
-  sarvam_down: ['Sarvam AI नहीं मिला। ब्राउज़र की आवाज़ चालू है।', 'Sarvam AI கிடைக்கவில்லை. உலாவியின் குரல் பயன்படுகிறது.', 'Sarvam AI is not available. Using browser speech.'],
+  sarvam_down: ['Sarvam AI नहीं मिला। ब्राउज़र की आवाज़ चालू है।', 'Sarvam AI கிடைக்கவில்லை. உலாவியின் குரல் பயன்படுகிறது.', 'Sarvam AI did not work. Using browser speech.'],
 
   // First page
   hero_title: ['आपका काम। आपकी आवाज़। आपका रिकॉर्ड।', 'உங்கள் வேலை. உங்கள் குரல். உங்கள் பதிவு.', 'Your work. Your voice. Your record.'],
@@ -101,6 +101,7 @@ export const TEXT = {
   speaking: ['हाज़िरी बोल रही है। अभी बोलने के लिए माइक दबाइए।', 'ஹாஜிரி பேசுகிறது. இப்போதே பேச மைக்கைத் தொடுங்கள்.', 'Haazri is speaking. Tap the mic to speak now.'],
   opening: ['माइक चालू हो रहा है…', 'மைக் இயங்குகிறது…', 'Turning on the mic…'],
   listening: ['अब बोलिए, हाज़िरी सुन रही है', 'இப்போது பேசுங்கள், ஹாஜிரி கேட்கிறது', 'Speak now, Haazri is listening'],
+  again: ['दूसरे तरीके से सुन रहे हैं। कृपया फिर से बोलिए।', 'வேறு முறையில் கேட்கிறோம். மீண்டும் சொல்லுங்கள்.', 'Trying another way. Please say it again.'],
   hearing: ['आपकी आवाज़ आ रही है…', 'உங்கள் குரல் கேட்கிறது…', 'Hearing you…'],
   finishing: ['शब्द पक्के हो रहे हैं…', 'சொற்களை உறுதி செய்கிறது…', 'Checking your words…'],
   thinking: ['एक पल…', 'ஒரு நொடி…', 'One moment…'],
@@ -116,6 +117,7 @@ export const TEXT = {
   voice_network: ['Chrome की आवाज़ सेवा तक नहीं पहुँच सके। इंटरनेट जाँचकर माइक दबाइए।', 'Chrome-இன் குரல் சேவையை அடைய முடியவில்லை. இணையத்தைச் சரிபார்த்து மைக்கைத் தொடுங்கள்.', 'Chrome’s speech service could not be reached. Check your internet, then tap the mic.'],
   voice_taken: ['आवाज़ सुनना रुक गया। शायद दूसरा टैब या विंडो सुन रही है। उसके रुकने पर माइक दबाइए।', 'கேட்பது நின்றுவிட்டது. வேறு தாவல் அல்லது சாளரம் கேட்டுக்கொண்டிருக்கலாம். அது நின்ற பிறகு மைக்கைத் தொடுங்கள்.', 'Listening was interrupted. Another tab or window may be using voice. When it stops, tap the mic.'],
   voice_silent: ['माइक से कोई आवाज़ नहीं आ रही। Windows या Chrome में सही माइक चुनिए और देखिए कि वह म्यूट न हो।', 'மைக்கிலிருந்து ஒலி வரவில்லை. Windows அல்லது Chrome-இல் சரியான மைக்கைத் தேர்ந்தெடுத்து, அது முடக்கப்படவில்லை எனப் பாருங்கள்.', 'There is no sound from your microphone. Choose the right one in Chrome or your device settings, and check that it is not muted.'],
+  voice_unheard: ['आपकी आवाज़ आ रही है, पर शब्द समझ नहीं आए। भाषा जाँचिए, माइक के पास बोलिए या लिखकर बताएँ।', 'உங்கள் குரல் கேட்கிறது, ஆனால் சொற்கள் புரியவில்லை. மொழியைச் சரிபார்த்து, மைக்கின் அருகில் பேசுங்கள் அல்லது எழுதுங்கள்.', 'Your voice was heard, but not the words. Check that you are speaking the chosen language, move closer to the microphone, or type instead.'],
   voice_empty: ['शब्द समझ नहीं आए। माइक के पास बोलिए या लिखकर बताएँ।', 'சொற்கள் புரியவில்லை. மைக்கின் அருகில் பேசுங்கள் அல்லது எழுதுங்கள்.', 'No words were heard. Speak closer to the microphone, or type instead.'],
   voice_check: ['आवाज़ की जाँच', 'குரல் சோதனை', 'Voice check'],
   voice_off: ['आवाज़ नहीं सुनी जा सकी। लिखकर बताएँ।', 'குரலைக் கேட்க முடியவில்லை. எழுதிச் சொல்லுங்கள்.', 'Your voice could not be heard. Please type instead.'],

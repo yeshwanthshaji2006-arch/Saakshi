@@ -15,6 +15,15 @@ const SPEECH_CODES = { hi: 'hi-IN', ta: 'ta-IN', en: 'en-IN' };
 const SARVAM_VOICES = { hi: 'ritu_hi_customer', ta: 'gokul_ta_narration', en: 'ishita_en_customer' };
 const TWILIO_VOICES = { hi: 'Google.hi-IN-Standard-A', ta: 'Google.ta-IN-Standard-A', en: 'Google.en-IN-Standard-A' };
 
+// Says what to fix, without repeating anything private.
+function sarvamProblem(status, code) {
+  if (status === 402 || code === 'insufficient_quota_error') return 'The Sarvam AI account has no credits left.';
+  if (code === 'invalid_api_key_error' || status === 401 || status === 403) return 'Sarvam AI did not accept the API key. Check SARVAM_API_KEY.';
+  if (status === 429) return 'Sarvam AI is getting too many requests. Wait a moment.';
+  if (status === 400 || status === 422) return 'Sarvam AI could not use this request.';
+  return 'Sarvam AI has a problem right now.';
+}
+
 function createProviders(env = process.env, fetchFn = fetch) {
   const get = (name, fallback = '') => String(env[name] || '').trim() || fallback;
   const publicUrl = get('PUBLIC_BASE_URL').replace(/\/+$/, '');
@@ -77,11 +86,15 @@ function createProviders(env = process.env, fetchFn = fetch) {
         headers: { ...options.headers, 'api-subscription-key': get('SARVAM_API_KEY') },
         signal: AbortSignal.timeout(SARVAM_TIMEOUT_MS),
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return await response.json();
+      if (response.ok) return await response.json();
+      const body = await response.json().catch(() => ({}));
+      const code = String(body.error?.code || '');
+      console.warn(`Sarvam AI refused a request (HTTP ${response.status} ${code}).`);
+      throw new StoreError(sarvamProblem(response.status, code), 502);
     } catch (error) {
-      console.warn(`Sarvam AI unavailable (${error.name}: ${error.message}).`);
-      throw new StoreError('Sarvam AI did not respond, using browser speech', 502);
+      if (error instanceof StoreError) throw error;
+      console.warn(`Sarvam AI unavailable (${error.name}).`);
+      throw new StoreError('Sarvam AI could not be reached. Check the internet connection.', 502);
     }
   }
 
