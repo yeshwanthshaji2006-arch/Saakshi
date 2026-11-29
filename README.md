@@ -1,11 +1,16 @@
 # Haazri
 
-Haazri is a voice work record for household workers in India.
-After work, Sunita gives a missed call, Haazri calls back, and she says what she did. Her employer confirms or disputes it by voice.
-Each month, both can hear the same summary, and Sunita can share a certificate that anyone can check.
+Haazri (हाज़िरी) is a voice work record for household workers in India.
+A worker says what they did, and chooses whether to ask their employer to confirm it. If they ask, the employer's screen rings and the reply comes back live.
+Both people agree the pay by voice, see the same balance, and get nothing made up: the app starts with no people and no records.
 
-<!-- Screenshot placeholder: save an image as docs/screenshot.png, then replace this line with ![Haazri](docs/screenshot.png) -->
-*Screenshot goes here.*
+![Pay and calendar on the employer's screen](docs/record.png)
+
+| Listening to the worker | Ringing the employer | Every detail confirmed |
+| --- | --- | --- |
+| ![A call asking how many hours](docs/call.png) | ![The employer's screen ringing](docs/ring.png) | ![Haazri reading an entry back](docs/readback.png) |
+
+*These screenshots are from an automated test using made-up names.*
 
 ## Run it
 
@@ -15,162 +20,198 @@ You need Docker with Compose 2.24 or newer. You do not need any keys or a `.env`
 docker compose up
 ```
 
-Open **http://localhost:3000**.
+Open **http://localhost:3000**. After changing the code, use `docker compose up --build`. To delete all saved data for good, use `docker compose down -v`.
 
-After changing the code, use `docker compose up --build`. To delete all saved data, use `docker compose down -v`.
+Without Docker (Node.js 20.12 or newer): `npm ci`, then `npm start`. This also reads `.env`, if you have one. Run the tests with `npm test`.
 
-Without Docker (Node.js 20 or newer): `npm ci`, then `npm start`. Run the tests with `npm test`.
+## Try it with two people
 
-## Use the voice flow
+**Use Chrome, allow the microphone, and stay online.** Chrome's speech recognition uses an online service.
 
-**Use Chrome, allow the microphone, and stay online.** Chrome's speech recognition uses an online service. The microphone works only on `localhost` or an `https` address, so opening `http://192.168.x.x:3000` on a phone gives you typing only.
+**On one computer:** use a normal Chrome window for the worker, and an Incognito window for the employer. Each window stays signed in to its own account.
 
-1. Choose Hindi, Tamil or English. The speaker button reads each choice aloud.
-2. Tap **Missed call**, wait two seconds, then tap **Answer**.
-3. After the greeting, say: *"Joshi ji ke ghar khana banaya, dedh ghanta."* Leave something out, and Haazri asks only for that.
-4. Haazri reads the entry back. Say *haan* to save it or *badalna hai* to change it.
-5. Open **Employer** and tap **Listen and answer**. Choose whether to record the reply, then say *haan*. The entry becomes **Confirmed by both**. If you say *nahi*, Haazri asks what is wrong and keeps both accounts.
-6. Open **My work** and choose **October 2026**. The amount due is **₹6,500**. Tap **Read aloud** to hear the summary.
-7. Tap **Share my work record**, check what will be shared, and say *haan* or tap **Yes, share**. Open the certificate and follow its QR code to the check page.
+**On two phones:** use a public `https` address and set it as `PUBLIC_BASE_URL`. Phones block the microphone on `http` addresses such as `http://192.168.1.5:3000`, so you could only type there.
 
-**Typing is the backup.** A text box appears if voice is not available or after two failed tries. You can also open it at any time with **Type instead**.
+1. **Worker:** choose a language, then **Get started** and **Worker**. Enter a name, phone number and 6-digit PIN.
+2. **Worker:** tap **Add a home**. Use the mic to say the name you call it, such as "Joshi ji". Haazri then shows an invite link, code and QR code.
+3. **Employer:** open the invite link in the other window, create an account and tap **Join**.
+4. **Worker:** go to **Homes**, then **Agree terms**. Enter the monthly pay, agreed days and paid leave days. **Employer:** tap **Listen and answer**, then say *haan*.
+5. **Worker:** go to **Call** and tap **Missed call**. Answer when it rings, and say *"खाना बनाया, डेढ़ घंटा"*. Say *haan* when Haazri reads it back, then *haan* again to ask the employer.
+6. **Employer:** the screen rings. Tap **Answer**, listen, and say *haan*. If you say *nahi*, Haazri asks what is wrong.
+7. **Worker:** Haazri reads out the reply straight away. Go to **Record** to see the pay, calendar and full history. With pay of ₹7,800 for 26 days, one confirmed day adds ₹300.
+8. **Worker:** tap **Make a certificate**, check what will be shown, and say *haan*. Open the certificate and follow its QR code to the check page. You can cancel it under **Me**.
 
-If your device has no Hindi or Tamil voice, Haazri says so and shows its words on screen. You can install a voice in your device's language settings, or use Sarvam AI.
+**Typing is the backup.** A text box appears after two failed tries, or straight away if voice is not available. You can also tap **Type instead**. The record shows whether an employer's reply was spoken, or typed or tapped.
 
-### Try the safety signal
+If your device has no Hindi or Tamil voice, Haazri shows its words on screen. You can install a voice in your device's language settings, or use Sarvam AI.
 
-The signal is optional and private. During a work call, say the sentence for any language:
+### See that it really works
 
-| Language | Sentence |
-| --- | --- |
-| Hindi | kal steel ke dibbe saaf karungi |
-| Tamil | naalaikku steel dabba kazhuvuven |
-| English | I will clean the steel boxes tomorrow |
+- **First page:** type or say any sentence. The live parser shows what it understood and how long it took. Haazri does not save it.
+- **System check (`/check.html`):** runs 14 checks on the real code with two test people. They use a separate temporary folder that is deleted afterwards, so they never mix with real records. The answers are text, so this does not test a microphone.
+- **Full history:** open any entry to see each change, its time and the start of its SHA-256 hash.
 
-Haazri asks, "Same time tomorrow as well?" If the answer is yes, it saves a request for the simulated counsellor and says the agreed closing line. If the answer is no or unclear, it saves nothing. The work call then carries on.
+### Private support (practice only)
 
-To see requests, open **Demo controls**, then **Counsellor screen**. Demo controls also has 12 test cases, and each one includes a privacy check.
+> **No real help is sent, and no trained counsellor is watching. Do not let anyone at risk rely on this. In an emergency, call 112.**
 
-## Settings
-
-Every setting is optional. Copy `.env.example` to `.env` to change them.
-
-| Variable | What it does |
-| --- | --- |
-| `DEMO_MODE` | `true` by default. `false` removes the demo controls and the counsellor screen, including their routes. |
-| `PORT` | The port when running without Docker. The default is 3000. |
-| `DATA_DIR` | The data folder when running without Docker. The default is `data/`. |
-| `PUBLIC_BASE_URL` | Your public `https` address. Twilio needs it, and so do QR codes that another phone will open. |
-| `LLM_API_KEY` | Turns on AI understanding through an OpenAI-compatible API. |
-| `LLM_BASE_URL` | The AI address. The default is `https://api.openai.com/v1`. |
-| `LLM_MODEL` | The AI model. The default is `gpt-4o-mini`. |
-| `SARVAM_API_KEY` | Turns on Sarvam AI speech: `saaras:v4` for listening and `bulbul:v4-flash` for speaking. |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Turn on **Call my real phone**. All three and `PUBLIC_BASE_URL` are needed. |
-| `TWILIO_ALLOWED_NUMBERS` | The only numbers Haazri may call, separated by commas. **Set this if others can open the app.** If it is empty, they can make it call any Indian mobile number at your cost. |
-
-Labels at the top of the app show which services are on. If AI understanding fails or takes more than 6 seconds, Haazri uses its built-in rules. If Sarvam AI fails, Haazri uses browser speech.
+1. **Worker:** go to **Me**, **Private support**, then **Open settings**. Choose a sentence, callback number and safe time. This is off until you set it up, and every change needs the PIN.
+2. Say the sentence during a work call, such as *"I will clean the steel boxes tomorrow"*. Haazri asks, *"Same time tomorrow as well?"*
+3. Say *yes* to save a practice request. Haazri then says, *"Alright, that will be remembered."* If the answer is no or unclear, it saves no request. The work call then carries on.
+4. Open `/desk.html` to see the request arrive live. Use `COUNSELLOR_CODE`, or the code Haazri shows at startup. With Docker, run `docker compose logs haazri`.
 
 ## How it works
 
 ```
- Browser (voice or typing)        Twilio call (optional)
-            |                               |
-            +---------------+---------------+
-                            v
-                server/conversation.js
-                            |
-              1. safety.js checks the words first
-                 |                        |
-        "yes" to the reserved       work words only
-              question                    |
-                 |             2. rules in parser.js,
-                 |                or AI if a key is set
-                 |                        |
-                 |             3. read back; save only
-                 |                after a "yes"
-                 v                        v
-       safety-requests.json        work-ledger.json
-                 |                (linked by SHA-256)
-                 |                        |
-                 v               views.js, pay.js and
-        counsellor screen          certificates.js
-           (demo only)                    |
-                                          v
-                             employer, history, certificate
+   Worker's screen                                   Employer's screen
+ (or phone, with Twilio)                          (or phone, with Twilio)
+          |                    live updates                  |
+          +------------------> server/live.js <--------------+
+          |                                                  |
+          v                                                  v
+ +-------------------- server/conversation.js --------------------+
+ |                                                                |
+ |  1. Check for this worker's private sentence, if they set one  |
+ |  2. Understand the work with rules, or AI if a key is set      |
+ |  3. Ask only for what is missing, then read it all back        |
+ |  4. After a "yes", save the entry as PRIVATE                   |
+ |  5. Ask the employer only after another "yes", or if the       |
+ |     worker chose to always ask for this home                   |
+ |  6. The employer says yes, or explains what is wrong           |
+ +----------------------------------------------------------------+
+          |                       |                      |
+          v                       v                      v
+ data/accounts.json      data/records/<id>.json   data/support.json
+ people, homes and       one SHA-256 chain        encrypted with
+ sign-ins                for each worker          AES-256-GCM
+                                  |
+                                  v
+         views.js (who can see what), pay.js, certificates.js
 ```
 
 | File | Job |
 | --- | --- |
-| `server/index.js` | Web server and routes |
-| `server/conversation.js` | One work call, step by step. Browser, Twilio and demo calls all use it |
-| `server/parser.js`, `numbers.js`, `text.js`, `dates.js` | Understand Hindi, Tamil, English and mixed speech without AI |
-| `server/safety.js` | Finds the safety sentence with fixed text matching |
-| `server/store.js` | Saves data and checks the hash chain |
-| `server/views.js` | Decides what the worker and employer can each see |
-| `server/pay.js` | Works out monthly pay with plain arithmetic, never AI |
-| `server/certificates.js` | Creates and checks certificates |
-| `server/providers.js` | Connects to the optional AI, Sarvam AI and Twilio services |
-| `server/i18n.js` | Almost every line Haazri speaks. The safety lines are in `safety.js` |
-| `server/demo.js`, `seed.js` | Demo cases and sample data |
-| `public/` | The app, written in plain HTML, CSS and JavaScript |
+| `server/index.js` | Web server, sign-in checks, request limits and Twilio calls |
+| `server/services.js` | Connects everything. The app and the system check both use it |
+| `server/conversation.js` | Worker and employer calls, step by step |
+| `server/parser.js`, `names.js`, `numbers.js`, `text.js`, `dates.js` | Understand Hindi, Tamil, English and mixed speech without AI. `names.js` matches names by sound, so a home saved as "Joshi" also matches जोशी and ஜோஷி |
+| `server/store.js` | Work records, agreed terms and the hash chain |
+| `server/accounts.js`, `vault.js` | Accounts, PINs and invites; encryption and signing |
+| `server/views.js`, `pay.js`, `certificates.js` | Who can see what, pay, and signed certificates |
+| `server/safety.js` | Finds the worker's own sentence with fixed text matching |
+| `server/live.js` | Sends live updates using Server-Sent Events |
+| `server/i18n.js` | Almost every line Haazri speaks. The private support lines are in `safety.js` |
+| `server/providers.js` | Optional AI, Sarvam AI and Twilio services |
+| `public/js/` | The app, written in plain JavaScript with no build step |
+
+### How pay is worked out
+
+```
+daily rate = monthly pay / agreed days
+earned     = daily rate x (confirmed work days + confirmed paid leave days), up to the monthly pay
+balance    = earned - confirmed advances - confirmed payments
+```
+
+This is plain code, never AI. At the end of a month, it gives the same answer as taking off a day's pay for each absence. For example, ₹7,500 with all 26 days confirmed and a ₹1,000 advance leaves **₹6,500**, and one absence takes off ₹288. It also works partway through a month. No pay is shown until both people agree the terms, and later changes start the following month.
 
 ### Rules for the record
 
-- **Nothing is guessed.** Haazri asks for any missing detail and saves an entry only after a clear yes.
-- **Silence never confirms.** "Yes, but…" does not count as a yes either.
-- **Pay counts only entries confirmed by both.** Two work entries on the same day count as one day.
-- **Corrections need a new reply.** The earlier version and reply stay in the record.
-- **Earlier months are closed.** Workers can add or correct entries only in the current month. Employers can still reply to older entries. All dates use Indian time.
-- **The amount due appears after the month ends.** Until then, the remaining days would wrongly count as absences.
+- **Nothing is guessed.** Haazri asks for anything missing. If a worker has only one home, it uses that home and still reads it back. It also says if the entry looks like a repeat.
+- **Entries start private.** The worker can be asked each time, or choose to always or never ask for confirmation, for each home. Employers cannot see private entries, or that they exist.
+- **Silence is never a yes.** Neither is "yes, but…".
+- **Nothing is overwritten.** Corrections need a new reply. An employer can dispute an entry they confirmed earlier, and the first reply stays in the history.
+- **Past months are closed.** Workers can add or correct entries only in the current month. Employers can still reply to older entries. All dates use Indian time.
 
-## Privacy and trust
+## Research behind the design
 
-**The safety signal is kept separate**
-
-- The safety check runs first on every turn of a call. It uses text matching with a similarity of at least 0.85, not AI or emotion detection.
-- If it finds the sentence, it removes it before the parser, the ledger or the AI service sees her words. The ledger does not keep her exact words from that call.
-- A close miss never starts a signal. From that point in the call, her words do not go to the AI service. The ledger does not keep her exact words from that call either.
-- A request contains only an ID, when it was made, the callback time and a status. It is kept in its own file. Employer, history, certificate and sharing code never reads that file.
-- If a request cannot be saved, Haazri does not say the closing line.
-- Call replies have the same format whether or not the signal was used. The words leave the screen when the call ends, the server does not log them, and the app does not store API replies for offline use.
-
-**The employer's view is limited.** Employers see the entry and their own reply, never Sunita's exact words or audio. A reply is recorded only with their consent, and the recording stays in that browser page until it is closed or reloaded.
-
-**Changes to the record can be detected**
-
-- Each change is a new event linked to the one before it with SHA-256. `GET /api/ledger/verify` reports the first event that fails.
-- A certificate check rebuilds the certificate from the ledger. It fails if either one was edited. Certificates leave out pay, advances and spoken words.
-- The hash chain shows edits, but it cannot prevent them. Someone who controls the server could rebuild the whole chain, or remove the newest events. To detect that, the latest hash must also be kept somewhere outside the server.
-
-**Limits of this prototype**
-
-- **There is no login.** Anyone who can open the app can see every screen, including the counsellor screen. Use only made-up data, and do not put it on a public server with real people's information.
-- **Outside speech services hear the whole call.** Chrome, Sarvam AI or Twilio turns speech into text before Haazri can check it, so it also receives the safety sentence. Their own logs may keep it. A real service needs speech recognition that it controls.
-- **The sentences are the same for everyone, and are listed in this README.** In a real service, each worker would choose her own in private.
-- **A normal "saved" message sounds like the closing line.** After an unclear safety answer, Sunita could hear it later and think a request was made. Test this wording with workers and counsellors before real use.
-
-## Simulated or real
-
-| Feature | In this prototype |
+| Finding | What Haazri does |
 | --- | --- |
-| Voice input and speech | Real, using the browser or optional Sarvam AI |
-| Understanding, read-back and replies | Real |
-| Ledger, pay, certificates and QR checks | Real |
-| Missed call and callback | Simulated. With Twilio, a button starts a real call, but missed calls are not detected |
-| Employer call | Simulated on the Employer screen |
-| Counsellor | Simulated. No alert is sent and nobody is contacted |
-| People and October 2026 records | Made-up sample data |
+| Worldwide, 66.5 million domestic workers (83.1%) are in informal employment ([ILO, 2025](https://www.ilo.org/node/747726)) | Helps workers build their own record |
+| In one analysis of urban women domestic workers, 96% had no written contract and 88.3% had no paid leave ([ICRW annex](https://www.icrw.org/wp-content/uploads/2022/02/ICRW_annex_final.pdf)) | Both people agree pay and paid leave by voice |
+| In a study with more than 70 people in India, first-time users with low literacy could not use text-based screens. It recommends pictures, spoken prompts, local languages and simple navigation ([Microsoft Research](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/ToCHI2711_Medhi.pdf)) | Asks one spoken question per screen, with icons, number keys and large buttons |
+| Guidance for apps used by survivors says settings should protect privacy by default ([Safety Net](https://www.techsafety.org/considerations-app-developers)). It also warns that someone may be checking their device ([Safety Net](https://techsafety.org/blog/2017/8/30/so-you-wanna-build-an-app-safety-first)) | Entries start private. Support settings look the same whether it is on or off, and need the PIN to change |
 
-**This is a demo, not an emergency service. It does not replace 112.** Haazri never contacts the police.
+These findings come from summaries of web search results. **Read the full sources before quoting them in a pitch.** They support the design choices, but they do not prove that Haazri works. That needs testing with workers and employers.
 
-The automated tests use stand-ins for the AI service and Twilio. Sarvam AI has no automated tests. None of the three has been tested with a live account, so try each one with your own keys before showing it.
+## Settings
 
-## Next steps for the finale
+Every setting is optional. Copy `.env.example` to `.env` to change them, then restart Haazri.
 
-1. Set up a real missed-call number and call employers by phone.
-2. Add secure sign-in for workers, employers and counsellors.
-3. Design the safety signal with domestic worker groups and trained counsellors, including private sentences and clear response times.
-4. Test with workers, different accents and noisy places, and have fluent speakers check every Hindi and Tamil line.
-5. Use speech recognition that Haazri controls for safety-sensitive calls.
-6. Record several homes in one call, and add Marathi for Pune.
-7. Keep the latest ledger hash outside the server, for example by sending it to both people each month.
+| Variable | What it does |
+| --- | --- |
+| `PUBLIC_BASE_URL` | Your public `https` address. Used in invites and QR codes, and needed for Twilio. |
+| `SUPPORT_SIGNAL` | `practice` by default. `off` turns off the private support signal, its settings and the counsellor desk. |
+| `COUNSELLOR_CODE` | The counsellor desk's access code. If empty, Haazri makes one and shows it at startup. |
+| `SUPPORT_KEY` | Encrypts private support data. Setting it here keeps the key out of the data folder. If you change or lose it, data already saved cannot be opened. |
+| `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` | Turn on AI understanding. Only the key is needed. The other two default to `https://api.openai.com/v1` and `gpt-4o-mini`. |
+| `SARVAM_API_KEY` | Turns on Sarvam AI speech for signed-in users: `saaras:v4` for listening and `bulbul:v4-flash` for speaking. |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `TWILIO_ALLOWED_NUMBERS` | Turn on real phone calls. All four and `PUBLIC_BASE_URL` are needed. Haazri can call only the listed numbers. |
+| `PORT`, `DATA_DIR` | The port and data folder when running without Docker. The defaults are 3000 and `data/`. |
+
+If AI understanding fails or takes more than 6 seconds, Haazri uses its built-in rules. If Sarvam AI fails, it uses browser speech.
+
+### Use a real keypad phone (optional)
+
+1. Create the worker's account in the app and add a home. Keypad phones cannot do this step yet.
+2. Set all the Twilio values and `PUBLIC_BASE_URL`, then restart Haazri. List each phone as `+91` followed by its 10 digits.
+3. In Twilio, set your number to send incoming voice calls to `https://your-address/twilio/incoming` with HTTP POST. Allow calls to India.
+4. In the app, each person goes to **Me** and turns on **Haazri may also call my phone**.
+
+When the worker gives a missed call, Haazri declines it and calls back after about 5 seconds. It can also phone the employer when an entry needs a reply and their app is closed. Each number can be called at most once a minute, so a second entry sent within that minute waits in the employer's inbox. Twilio charges may apply.
+
+## Privacy and security
+
+**Accounts**
+- Haazri saves only salted `scrypt` hashes of PINs. Five wrong tries lock an account for 15 minutes.
+- Sign-in uses `HttpOnly`, `SameSite=Strict` cookies. Haazri saves only a hash of each sign-in key. Over `https`, the cookies are also marked `Secure`.
+- Invites work once and last 7 days. Haazri saves only a hash of each code. The code comes after `#` in the link, so opening the link does not put the code in web server logs.
+- Each person can open only their own homes and records. Removing a link ends the employer's access straight away.
+- Names and phone numbers are kept apart from the hash chain. Spoken words, replies and reasons are in the chain, and may include names. Deleting a worker's account deletes their whole record. Copies and backups made outside Haazri are not deleted. If an employer deletes their account, their past replies stay in the worker's record.
+
+**Private support**
+- If a worker has set a sentence, Haazri checks for it on every turn before understanding the work. It needs at least 85% text similarity. It does not use AI or emotion detection.
+- If Haazri finds the sentence, it removes it before using AI or saving the entry. It does not save the worker's exact words for the rest of that call. A close match keeps the words private too, but does not start the signal.
+- Settings and requests are encrypted and kept in a separate file. The desk shows only a callback number, the times and a status. Data downloads leave all of this out.
+- The closing line is different from the normal "saved" message. Haazri does not say it if the request could not be saved.
+- If Haazri cannot open the support file, work calls still run. It does not save the worker's exact words or send them to AI, because it can no longer find and remove their sentence.
+
+**Records and certificates**
+- Haazri does not save any call audio. It usually saves the words of work entries and replies.
+- The hash chain can detect edits, but cannot prevent them. Someone who controls the server could rebuild it or remove the newest records. To detect that, the latest hash must also be kept somewhere else.
+- Certificates are signed with Ed25519, last 90 days, and can be cancelled at any time. They leave out pay, hours, private entries and spoken words. A printed or saved copy cannot be recalled, but checking it will show that it is no longer available.
+
+### Limits to fix before real use
+
+- **Phone numbers are not verified.** Someone could sign up with another person's number. There is no way to reset a forgotten PIN.
+- **Haazri cannot tell who is speaking.** Anyone using a signed-in device or answering a call could reply.
+- **Phones need `https`.** Without it, the microphone is blocked and passwords are not protected on the network.
+- **Speech services hear the whole call, including the private sentence.** Chrome, Sarvam AI or Twilio receives the speech before Haazri can check it, and may keep its own logs. A real service needs speech recognition that it controls.
+- **The signal can be missed.** The reserved question is the only sign that it worked, and there is no backup plan. Telling everyone about this feature could also make employers suspicious of the calls.
+- **The server's data needs more protection.** Accounts and work records are not encrypted. Unless you set `SUPPORT_KEY`, the support key is in the same data folder as the support data. Support data is not deleted on a schedule.
+- **It runs on one server.** Data is saved in JSON files and there are no automatic backups, so this suits a small pilot, not a large service.
+- **Employers may refuse or retaliate.** Workers can keep every entry private, but the app cannot prevent this. Test it with a domestic workers' group before using it with real employers.
+- **The Hindi and Tamil have not been checked by fluent speakers.**
+
+## What is real and what is not
+
+| Feature | Status |
+| --- | --- |
+| Accounts, invites, terms, records, pay, charts and certificates | Real, using only what people enter |
+| Ringing, replies and updates between screens | Real and live. A screen must be open to ring. Otherwise, entries wait in the inbox |
+| Voice in the app | Real, using Chrome or optional Sarvam AI. Automated tests used scripted speech, so test it with real voices |
+| Missed call in the app | The server really rings the same screen back, but it is not a phone network call |
+| Calls to real phones | Built with Twilio and tested only with a stand-in, never with a live account. Off unless set up |
+| AI understanding and Sarvam AI | Built and off unless set up. AI was tested with a stand-in. Sarvam AI has not been tested |
+| Private support | Practice only. No real help is sent |
+
+**Haazri is a prototype, not an emergency service. It does not replace 112, and it never contacts the police.**
+
+## Next steps
+
+1. Test with 5–10 workers and 5 employers through a domestic workers' group. Measure how many entries get a reply.
+2. Record at least 50 real spoken entries in different voices and noise levels, and report every error.
+3. Verify phone numbers, and add a safe way to reset a PIN.
+4. Let people sign up and agree terms by phone, so a keypad phone is enough.
+5. Test live calls, and compare Indian phone providers.
+6. Add a weekly summary call so employers can reply to several entries at once, then add Marathi.
+7. Design private support with trained counsellors and worker groups, or remove it.

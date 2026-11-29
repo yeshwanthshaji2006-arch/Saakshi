@@ -1,6 +1,6 @@
 {
   "name": "haazri",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "A voice work record for household workers in India",
   "main": "server/index.js",
@@ -9,7 +9,7 @@
     "test": "node test/run.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12"
   },
   "dependencies": {
     "express": "^4.22.3",

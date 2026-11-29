@@ -7,25 +7,25 @@
   <title>Haazri work certificate</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/document.js"></script>
 </head>
 <body class="document" data-page="certificate">
   <main class="paper">
-    <header class="paper-head"><img src="icon.svg" alt="" width="56" height="56"><div><h1>Work certificate</h1><p>Haazri: a voice work record</p></div></header>
+    <header class="paper-head"><img src="icon.svg" alt="" width="60" height="60"><div><h1>Work certificate</h1><p>Haazri: a voice work record</p></div></header>
     <p id="message" role="status">Loading…</p>
-    <div id="content" hidden>
-      <dl id="details"></dl>
+    <div id="content" class="paper-body" hidden>
+      <dl id="details" class="figures"></dl>
       <section class="paper-check">
         <img id="qr" alt="QR code that opens the page to check this certificate" width="168" height="168">
         <div>
           <h2>Check this certificate</h2>
-          <p>Scan the code, or <a id="verify-link" href="verify.html">open the check page</a>. It compares this certificate with the current work record.</p>
+          <p>Scan the code, or <a id="verify-link" href="verify.html">open the check page</a>. It checks the signature and the current work record. The worker can cancel this certificate at any time.</p>
         </div>
       </section>
       <dl id="hashes" class="hashes"></dl>
-      <button id="print" class="button primary wide no-print" type="button">Download PDF</button>
+      <button id="print" class="btn primary wide no-print" type="button">Download PDF</button>
     </div>
   </main>
-  <footer class="banner">Demo prototype. Not an emergency service. Does not replace 112.</footer>
-  <script src="document.js"></script>
+  <footer class="banner">Prototype. Not an emergency service. Does not replace 112.</footer>
 </body>
 </html>

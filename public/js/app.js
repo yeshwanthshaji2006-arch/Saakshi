@@ -1,0 +1,160 @@
+// Starts the app, shows the right screen, and handles live updates.
+
+import { Voice } from './voice.js';
+import { state, device, t, el, icon, api, toast, loadMe, saveLang, savedLang, whenSignedOut } from './core.js';
+import { setupWelcome, showLanding, showLanguages, readInviteLink } from './welcome.js';
+import { drawScreen, setRefresh, startWorkerCall, answerEntry } from './screens.js';
+import { ring, isBusy, closeCall } from './call.js';
+
+const TABS = {
+  worker: [['home', 'phone', 'tab_call'], ['record', 'calendar', 'tab_record'], ['homes', 'home', 'tab_homes'], ['me', 'person', 'tab_me']],
+  employer: [['home', 'bell', 'tab_inbox'], ['record', 'calendar', 'tab_record'], ['homes', 'person', 'tab_workers'], ['me', 'settings', 'tab_me']],
+};
+
+let events = null;
+const shownNotices = new Set();
+
+function drawTabs() {
+  document.body.className = 'signed-in';
+  const waiting = state.user.role === 'employer' ? state.homes.reduce((sum, home) => sum + home.waiting, 0) : 0;
+  document.getElementById('tabs').replaceChildren(
+    el('div', { class: 'brand' }, el('img', { src: 'icon.svg', alt: '', width: 40, height: 40 }), el('strong', {}, 'Haazri')),
+    ...TABS[state.user.role].map(([view, iconName, label]) => el('button', {
+      type: 'button',
+      class: 'tab',
+      'aria-current': view === state.view ? 'page' : null,
+      onclick: () => {
+        state.view = view;
+        Voice.stopAll();
+        refresh();
+        window.scrollTo(0, 0);
+      },
+    }, icon(iconName), el('span', {}, t(label)), view === 'home' && waiting > 0 && el('b', { class: 'count' }, String(waiting)))),
+    el('p', { class: 'live', id: 'live', role: 'status' }, el('i', {}), t('connecting')),
+    el('p', { class: 'services' }, ...Object.entries(state.status.providers).map(([key, value]) => el('span', {}, `${t(`service_${key}`)}: ${value}`))));
+  showLive();
+}
+
+function showLive() {
+  const node = document.getElementById('live');
+  if (!node) return;
+  const on = events?.readyState === EventSource.OPEN;
+  node.className = `live ${on ? 'on' : ''}`;
+  node.replaceChildren(el('i', {}), t(on ? 'live' : 'connecting'));
+}
+
+// Loads fresh data, then redraws. Updates that arrive together share one load.
+let refreshing = null;
+let refreshAgain = false;
+function refresh() {
+  if (refreshing) {
+    refreshAgain = true;
+    return;
+  }
+  refreshing = (async () => {
+    do {
+      refreshAgain = false;
+      try {
+        await loadMe();
+        drawTabs();
+        await drawScreen();
+      } catch (error) {
+        if (state.user) toast(error.message, 'bad');
+      }
+    } while (refreshAgain && state.user);
+    refreshing = null;
+  })();
+}
+
+async function ringForEntry(entryId) {
+  if (isBusy()) {
+    toast(t('new_entry_waiting'));
+    return;
+  }
+  const entry = (await api(`inbox?lang=${state.lang}`)).find((item) => item.entryId === entryId);
+  if (!entry || isBusy()) return;
+  ring({ title: entry.workerName, subtitle: t('ring_employer'), onAnswer: () => answerEntry(entryId, entry.workerName) });
+}
+
+function onMessage(message) {
+  if (message.type === 'incoming') {
+    if (message.device === device && !isBusy()) ring({ title: 'Haazri', subtitle: t('ring_worker'), onAnswer: () => startWorkerCall() });
+    return;
+  }
+  refresh();
+  if (message.type === 'ring') ringForEntry(message.entryId).catch((error) => toast(error.message, 'bad'));
+  if (message.type === 'terms' && message.by !== state.user.role) toast(t('new_terms'));
+  if (message.type === 'reply') {
+    toast(message.line.text, message.status === 'confirmed' ? 'good' : 'bad');
+    if (!isBusy()) Voice.speak(message.line.text, state.user.lang);
+  }
+}
+
+function connect() {
+  if (events) events.close();
+  events = new EventSource('/api/events');
+  events.onmessage = (event) => onMessage(JSON.parse(event.data));
+  events.onopen = showLive;
+  events.onerror = () => {
+    showLive();
+    // The server refused, so find out whether this person is still signed in.
+    if (events?.readyState === EventSource.CLOSED && state.user) {
+      setTimeout(() => {
+        if (!state.user) return;
+        api('me').then(connect, () => { if (state.user) setTimeout(connect, 4000); });
+      }, 1000);
+    }
+  };
+}
+
+function openApp() {
+  Voice.setup({ sarvam: state.status.providers.speech === 'Sarvam AI' });
+  state.view = 'home';
+  drawTabs();
+  connect();
+  refresh();
+  window.scrollTo(0, 0);
+}
+
+function signedOut() {
+  events?.close();
+  events = null;
+  Voice.setup({ sarvam: false });
+  state.user = null;
+  state.homes = [];
+  closeCall();
+  document.querySelectorAll('dialog').forEach((dialog) => dialog.close());
+  document.getElementById('tabs').replaceChildren();
+  showLanding();
+}
+
+async function start() {
+  state.lang = savedLang();
+  setRefresh(refresh);
+  setupWelcome(openApp);
+  whenSignedOut(signedOut);
+  document.addEventListener('pointerdown', () => Voice.unlock(), { once: true });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+  const [status] = await Promise.all([api('status').catch(() => null), readInviteLink()]);
+  if (status) state.status = status;
+  Voice.setup({
+    sarvam: false, // turned on after signing in, because it needs an account
+    notice(key) {
+      const text = t(key === 'noVoice' ? 'no_voice' : 'sarvam_down');
+      if (!shownNotices.has(text)) toast(text);
+      shownNotices.add(text);
+    },
+  });
+
+  if (status?.signedIn) await loadMe().catch((error) => toast(error.message, 'bad'));
+  if (state.user) {
+    saveLang(state.user.lang);
+    openApp();
+  } else if (state.lang) {
+    saveLang(state.lang);
+    showLanding();
+  } else showLanguages();
+}
+
+start();

@@ -50,7 +50,8 @@ function createSessions() {
 }
 
 // ---- The worker's call ----
-// getContext(userId) gives { user, homes, ledger, sentence, requestSupport, onShared }.
+// getContext(userId) gives { user, homes, ledger, sentence, hideWords,
+// requestSupport, onShared }.
 
 function createWorkerCalls({ getContext, understand = async () => null, today = () => todayIST() }) {
   const sessions = createSessions();
@@ -110,9 +111,9 @@ function createWorkerCalls({ getContext, understand = async () => null, today = 
 
   async function takeTurn(session, rawText) {
     // 1. The safety check always runs first, on every turn.
-    const { sentence } = getContext(session.userId);
+    const { sentence, hideWords } = getContext(session.userId);
     const checked = checkSafety(rawText, sentence);
-    if (checked.keepPrivate) session.keepPrivate = true;
+    if (checked.keepPrivate || hideWords) session.keepPrivate = true;
     if (session.stage === 'reserved') return answerReserved(session, checked.text);
     if (checked.matched && !session.requested) {
       session.resume = { stage: session.stage, text: checked.text };

@@ -66,6 +66,17 @@ function createServices({ dataDir, env = process.env, today = () => todayIST(), 
     });
   }
 
+  // Work calls must still run if the support file cannot be opened. But her
+  // sentence can no longer be found and removed, so her words stay private.
+  function readSentence(userId) {
+    if (!supportOn) return { sentence: null };
+    try {
+      return { sentence: support.profile(userId)?.sentence || null };
+    } catch {
+      return { sentence: null, hideWords: true };
+    }
+  }
+
   function requestSupport(worker) {
     const profile = support.profile(worker.id);
     // The callback time was chosen in private. It is always the next day.
@@ -84,7 +95,7 @@ function createServices({ dataDir, env = process.env, today = () => todayIST(), 
         user,
         homes: accounts.homesFor(user),
         ledger: ledgerFor(userId),
-        sentence: (supportOn && support.profile(userId)?.sentence) || null,
+        ...readSentence(userId),
         requestSupport: () => requestSupport(user),
         onShared: (entry) => onShared(user, entry),
       };
@@ -233,6 +244,8 @@ function createServices({ dataDir, env = process.env, today = () => todayIST(), 
   async function deleteAccount(user, pin) {
     await accounts.confirmPin(user.id, pin);
     const homes = accounts.homesFor(user);
+    // First, so a problem here stops the rest from being half deleted.
+    if (user.role === 'worker') support.forget(user.id);
     if (user.role === 'employer') homes.forEach((home) => unlink(user, home.id));
     accounts.removeUser(user);
     workerCalls.removeUser(user.id);
@@ -240,7 +253,6 @@ function createServices({ dataDir, env = process.env, today = () => todayIST(), 
     if (user.role === 'worker') {
       ledgerFor(user.id).remove();
       certificates.removeFor(user.id);
-      support.forget(user.id);
       homes.filter((home) => home.employerId).forEach((home) => live.send(home.employerId, { type: 'changed' }));
     }
     live.close(user.id);

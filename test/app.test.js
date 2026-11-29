@@ -377,6 +377,16 @@ test('support: an unsaved request gives no closing line, and the LLM never sees 
   assert.deepEqual(seen, ['I cooked for two hours']);
 });
 
+test('support: if its file cannot be opened, calls still work and the words stay private', () => withApp(async ({ pair, dataDir }) => {
+  const { worker, home } = await pair('en');
+  fs.writeFileSync(path.join(dataDir, 'support.json'), '{"iv":"x","tag":"x","data":"x"}');
+  const { entryId } = await call(worker, ['I cooked for two hours', 'yes', 'no']);
+  const entry = (await record(worker, home)).entries.find((e) => e.entryId === entryId);
+  assert.deepEqual([entry.hours, entry.workerWords], [2, '']);
+  assert.equal((await worker.api('/api/me/delete', { pin: PIN })).status, 500);
+  assert.equal((await worker.api('/api/me')).status, 200, 'nothing was half deleted');
+}));
+
 test('certificate: made after a yes, signed, checked against the record, and can be cancelled', () => withApp(async ({ pair, client, base, dataDir }) => {
   const { worker, employer, home } = await pair('en');
   const ask = { homeId: home, month: '2026-11', lang: 'en' };

@@ -1,8 +1,7 @@
-'use strict';
 // Speaking, listening, ringing and recording. Browser speech is the default.
 // Sarvam AI is used when the server has a key, and falls back on any error.
 
-const Voice = (() => {
+export const Voice = (() => {
   const CODES = { hi: 'hi-IN', ta: 'ta-IN', en: 'en-IN' };
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const LISTEN_MS = 15000;
@@ -13,10 +12,13 @@ const Voice = (() => {
   let stopListening = () => {};
   let audioContext = null;
   let ringTimer = null;
+  let onLevel = () => {};
+  const isPhone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 
-  function setup({ sarvam, notice }) {
+  function setup({ sarvam, notice, level }) {
     useSarvam = { speak: sarvam, listen: sarvam };
-    onNotice = notice;
+    if (notice) onNotice = notice;
+    if (level) onLevel = level;
   }
 
   const canRecord = () => Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
@@ -148,6 +150,46 @@ const Voice = (() => {
     });
   }
 
+  // Shows the real microphone level while the browser listens. Phones often
+  // let only one part of a page use the microphone, so this is for computers.
+  async function startMeter() {
+    if (isPhone || !navigator.mediaDevices?.getUserMedia) return () => {};
+    let stopped = false;
+    let stopTracks = () => {};
+    const begin = async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stopTracks = () => stream.getTracks().forEach((track) => track.stop());
+      if (stopped) {
+        stopTracks();
+        return;
+      }
+      const source = getAudioContext().createMediaStreamSource(stream);
+      const analyser = getAudioContext().createAnalyser();
+      source.connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      const draw = () => {
+        if (stopped) {
+          source.disconnect();
+          return;
+        }
+        onLevel(readLevel(analyser, samples));
+        requestAnimationFrame(draw);
+      };
+      draw();
+    };
+    begin().catch(() => {});
+    return () => {
+      stopped = true;
+      stopTracks();
+      onLevel(0);
+    };
+  }
+
+  function readLevel(analyser, samples) {
+    analyser.getFloatTimeDomainData(samples);
+    return Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+  }
+
   function recordingType() {
     return ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((type) => MediaRecorder.isTypeSupported(type));
   }
@@ -184,8 +226,8 @@ const Voice = (() => {
     let lastSound = 0;
     return new Promise((resolve) => {
       const timer = setInterval(() => {
-        analyser.getFloatTimeDomainData(samples);
-        const level = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+        const level = readLevel(analyser, samples);
+        onLevel(level);
         const now = Date.now();
         if (level > 0.02) lastSound = now;
         const paused = lastSound && now - lastSound > 1600;
@@ -198,6 +240,7 @@ const Voice = (() => {
         finished = true;
         clearInterval(timer);
         source.disconnect();
+        onLevel(0);
         resolve(spoke);
       }
       stopListening = () => done(false);
@@ -255,7 +298,8 @@ const Voice = (() => {
       }
     }
     if (!Recognition) throw new Error('blocked');
-    return listenInBrowser(lang, onPartial);
+    const stopMeter = await startMeter();
+    return listenInBrowser(lang, onPartial).finally(stopMeter);
   }
 
   // ---- Ringing ----
@@ -315,7 +359,7 @@ const Voice = (() => {
   }
 
   return {
-    setup, speak, listen, record, startRing, stopRing, unlock, stopAll, canListen, canRecord,
+    setup, setLevel: (fn) => { onLevel = fn; }, speak, listen, startRing, stopRing, unlock, stopAll, canListen,
     stopListening: () => stopListening(),
   };
 })();

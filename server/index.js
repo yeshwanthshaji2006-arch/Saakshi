@@ -89,7 +89,11 @@ function createApp(options) {
   }
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
-  app.get('/api/status', route(() => ({ providers: providers.status(), supportOn: haazri.supportOn })));
+  app.get('/api/status', route((req) => ({
+    providers: providers.status(),
+    supportOn: haazri.supportOn,
+    signedIn: Boolean(accounts.userForToken(readCookie(req, COOKIE))),
+  })));
 
   // ---- Try it without an account. Uses the built-in rules and saves nothing ----
 
@@ -411,6 +415,10 @@ function createApp(options) {
 }
 
 if (require.main === module) {
+  // Docker sets these itself. Without Docker, read them from .env if it exists.
+  try {
+    process.loadEnvFile(path.join(__dirname, '..', '.env'));
+  } catch { /* no .env file: every setting has a safe default */ }
   const port = Number(process.env.PORT) || 3000;
   const dataDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
   const app = createApp({ dataDir });

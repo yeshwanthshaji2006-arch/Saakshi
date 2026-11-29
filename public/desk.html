@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Haazri counsellor desk</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/desk.js"></script>
+</head>
+<body class="document" >
+  <main class="paper">
+    <header class="paper-head"><img src="icon.svg" alt="" width="60" height="60"><div><h1>Counsellor desk</h1><p>Practice only</p></div></header>
+    <p class="practice"><strong>Practice only. No real alert is sent, and no trained counsellor is watching this page. Do not use it for a real person at risk. In an emergency, call 112.</strong></p>
+    <form id="signin" class="form" hidden>
+      <label class="field"><span>Access code</span><input id="code" type="password" autocomplete="off" required>
+        <small>The server shows this code when it starts, unless COUNSELLOR_CODE has been set.</small></label>
+      <button class="btn primary" type="submit">Open desk</button>
+    </form>
+    <p id="message" role="status"></p>
+    <div id="desk" hidden>
+      <p class="note">You can see only a callback number, the times and a status. You cannot see the sentence, name, employer or home.</p>
+      <div id="requests"></div>
+      <button id="signout" class="btn quiet" type="button">Close desk</button>
+    </div>
+    <a href="./">Back to Haazri</a>
+  </main>
+  <footer class="banner">Prototype. Not an emergency service. Does not replace 112.</footer>
+</body>
+</html>
