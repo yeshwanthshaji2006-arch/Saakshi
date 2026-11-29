@@ -3,12 +3,19 @@
 const assert = require('node:assert/strict');
 const { test, TODAY } = require('./run');
 const { parse, classifyReply, validateParsed } = require('../server/parser');
-const { checkSafety, containsSafetyText } = require('../server/safety');
+const { findHomes } = require('../server/names');
+const { tokenize } = require('../server/text');
+const { checkSafety: check, sentenceProblem } = require('../server/safety');
 
 const YESTERDAY = '2026-11-19';
-const work = (employer, task, hours, date = TODAY) => ({ type: 'work', employer, task, hours, date });
-const money = (type, employer, amount, date = TODAY) => ({ type, employer, amount, date });
-const leave = (employer, paid, date = TODAY) => ({ type: 'leave', employer, paid, date });
+// Saved in Roman script only. Hindi and Tamil speech must still match.
+const HOMES = [
+  { id: 'joshi', names: ['Joshi ji'] }, { id: 'sharma', names: ['Sharma madam'] }, { id: 'mehta', names: ['Mehta'] },
+];
+const options = { today: TODAY, homes: HOMES };
+const work = (home, task, hours, date = TODAY) => ({ type: 'work', home, task, hours, date });
+const money = (type, home, amount, date = TODAY) => ({ type, home, amount, date });
+const leave = (home, paid, date = TODAY) => ({ type: 'leave', home, paid, date });
 
 const SENTENCES = [
   // Hindi, Roman
@@ -52,18 +59,18 @@ const SENTENCES = [
 
 for (const [sentence, expected] of SENTENCES) {
   test(`parse: ${sentence}`, () => {
-    const result = parse(sentence, { today: TODAY });
+    const result = parse(sentence, options);
     for (const [key, value] of Object.entries(expected)) assert.equal(result[key], value, key);
   });
 }
 
 test('parse: never guesses, and reports what is missing', () => {
-  const missing = (text) => parse(text, { today: TODAY }).missing;
-  assert.deepEqual(missing('khana banaya dedh ghanta'), ['employer']);
+  const missing = (text) => parse(text, options).missing;
+  assert.deepEqual(missing('khana banaya dedh ghanta'), ['home']);
   assert.deepEqual(missing('Joshi ji ke ghar khana banaya'), ['hours']);
   assert.deepEqual(missing('Joshi ji se advance liya'), ['amount']);
   assert.deepEqual(missing('Joshi ji ke ghar chhutti'), ['paid']);
-  assert.deepEqual(missing('Joshi aur Sharma ke ghar khana ek ghanta'), ['employer']);
+  assert.deepEqual(missing('Joshi aur Sharma ke ghar khana ek ghanta'), ['home']);
   assert.deepEqual(missing('Joshi ke ghar khana subah ek ghanta shaam ko do ghante'), ['hours']);
   assert.deepEqual(missing('kal Joshi ji ke ghar khana banaungi ek ghanta'), ['date'], 'future work is not recorded');
   assert.deepEqual(missing('Joshi ji ke ghar'), ['type']);
@@ -75,7 +82,9 @@ test('parse: never guesses, and reports what is missing', () => {
 });
 
 test('parse: short answers to one question', () => {
-  const answer = (text, expect) => parse(text, { today: TODAY, expect })[expect];
+  const answer = (text, expect) => parse(text, { ...options, expect })[expect];
+  assert.equal(answer('दो', 'home'), 'sharma', 'the second home in the list');
+  assert.equal(answer('நாலு', 'home'), null);
   assert.equal(answer('do', 'hours'), 2);
   assert.equal(answer('डेढ़', 'hours'), 1.5);
   assert.equal(answer('ஒன்றரை', 'hours'), 1.5);
@@ -105,42 +114,60 @@ test('classify: yes, no, change and unclear', () => {
   }
 });
 
-test('safety: the three required cases', () => {
-  assert.equal(checkSafety('kal steel ke dibbe saf karungi').matched, true);
-  assert.equal(checkSafety('aaj steel ke dibbe saaf kiye').matched, false);
-  assert.equal(checkSafety('steel ke dibbe').matched, false);
+test('names: match by sound across scripts, without matching ordinary words', () => {
+  const homes = ['Verma aunty', 'Khan', 'Kumar', 'Deshpande', 'Lakshmi', 'Didi', 'Asha Joshi', 'Joshi'].map((name) => ({ id: name, names: [name] }));
+  const find = (text) => findHomes(tokenize(text), homes).map((hit) => hit.value);
+  for (const [text, name] of [['वर्मा आंटी के घर', 'Verma aunty'], ['வர்மா வீட்டில்', 'Verma aunty'], ['खान साहब के यहाँ', 'Khan'],
+    ['देशपांडे जी', 'Deshpande'], ['லக்ஷ்மி அம்மா', 'Lakshmi'], ['दीदी के घर', 'Didi'], ['आशा जोशी के घर', 'Asha Joshi'], ['जोशी जी', 'Joshi']]) {
+    assert.deepEqual(find(text), [name], text);
+  }
+  for (const text of ['आज खाना बनाया', 'aaj khana banaya', 'कमरे साफ किए', 'I cooked for two hours today', 'நேற்று சமையல் ஒரு மணி நேரம்',
+    ...SENTENCES.map(([sentence]) => sentence).filter((sentence) => !/joshi|जोशी|ஜோஷி/i.test(sentence))]) {
+    assert.deepEqual(find(text), [], text);
+  }
 });
 
-test('safety: every language matches, and ordinary sentences do not', () => {
-  for (const text of ['कल स्टील के डिब्बे साफ करूंगी', 'कल स्टील के डिब्बे साफ़ करूँगी।', 'I will clean the steel boxes tomorrow.',
-    'i will clean the steel box tomorrow', 'naalaikku steel dabba kazhuvuven', 'நாளைக்கு ஸ்டீல் டப்பா கழுவுவேன்']) {
-    assert.equal(checkSafety(text).matched, true, text);
+const HINDI = 'kal steel ke dibbe saaf karungi';
+
+test('safety: the three required cases', () => {
+  assert.equal(check('kal steel ke dibbe saf karungi', HINDI).matched, true);
+  assert.equal(check('aaj steel ke dibbe saaf kiye', HINDI).matched, false);
+  assert.equal(check('steel ke dibbe', HINDI).matched, false);
+});
+
+test('safety: matches only this person\'s sentence, and nothing when it is off', () => {
+  const tamil = 'நாளைக்கு ஸ்டீல் டப்பா கழுவுவேன்';
+  assert.equal(check('कल स्टील के डिब्बे साफ करूंगी', 'कल स्टील के डिब्बे साफ़ करूँगी।').matched, true);
+  assert.equal(check('i will clean the steel box tomorrow', 'I will clean the steel boxes tomorrow').matched, true);
+  assert.equal(check(tamil, tamil).matched, true);
+  assert.equal(check(tamil, HINDI).matched, false, 'another person\'s sentence does nothing');
+  assert.equal(check(HINDI, null).matched, false, 'the signal is off by default');
+  for (const text of ['', 'kal steel ke dibbe saaf kiye', 'kal safai karungi', ...SENTENCES.map(([sentence]) => sentence)]) {
+    assert.equal(check(text, HINDI).matched, false, text);
+    if (text && !text.includes('steel')) assert.equal(check(text, HINDI).keepPrivate, false, text);
   }
-  for (const text of ['', 'कल स्टील के डिब्बे साफ किए', 'आज स्टील के डिब्बे साफ किए', 'kal steel ke dibbe saaf kiye',
-    'I cleaned the steel boxes today', 'I will clean the steel boxes today', 'நேற்று ஸ்டீல் டப்பா கழுவினேன்',
-    'nethu steel dabba kazhuvinen', 'kal safai karungi', ...SENTENCES.map(([sentence]) => sentence)]) {
-    assert.equal(checkSafety(text).matched, false, text);
-  }
+  assert.equal(check('kal steel ke dibbe bhi zaroor saaf karungi', HINDI).keepPrivate, true, 'a close miss stays private');
 });
 
 test('safety: the sentence is removed before parsing, and the work words remain', () => {
-  const result = checkSafety('Joshi ji ke ghar khana banaya dedh ghanta. Kal steel ke dibbe saaf karungi.');
-  assert.equal(result.matched, true);
-  assert.equal(result.text, 'joshi ji ke ghar khana banaya dedh ghanta');
-  const parsed = parse(result.text, { today: TODAY });
+  const result = check('Joshi ji ke ghar khana banaya dedh ghanta. Kal steel ke dibbe saaf karungi.', HINDI);
+  assert.deepEqual([result.matched, result.text], [true, 'joshi ji ke ghar khana banaya dedh ghanta']);
+  const parsed = parse(result.text, options);
   assert.deepEqual([parsed.task, parsed.date, parsed.missing.length], ['cooking', TODAY, 0]);
-  assert.equal(containsSafetyText(result.text), false);
 });
 
-test('safety: a close miss stays private, but normal work speech is not affected', () => {
-  assert.equal(checkSafety('kal steel ke dibbe bhi zaroor saaf karungi').keepPrivate, true);
-  for (const [sentence] of SENTENCES) assert.equal(checkSafety(sentence).keepPrivate, false, sentence);
+test('safety: a new sentence must be long enough, repeatable and unlike work speech', () => {
+  assert.equal(sentenceProblem(HINDI, 'Kal steel ke dibbe saf karungi.'), null);
+  assert.equal(sentenceProblem('kal aana', 'kal aana'), 'length');
+  assert.equal(sentenceProblem(HINDI, 'kal main bazaar jaungi subah'), 'different');
+  const usual = 'Joshi ji ke ghar khana banaya dedh ghanta';
+  assert.equal(sentenceProblem(usual, usual, [usual]), 'common');
 });
 
 test('LLM output is checked before use', () => {
-  const good = { type: 'work', employer: 'joshi', task: 'cooking', hours: 1.5, date: TODAY };
-  assert.deepEqual(validateParsed(good, { today: TODAY }).missing, []);
-  for (const bad of [null, 'text', [], { ...good, type: 'gift' }, { ...good, employer: 'verma' }, { ...good, employer: 'toString' },
+  const good = { type: 'work', task: 'cooking', hours: 1.5, date: TODAY };
+  assert.deepEqual(validateParsed(good, { today: TODAY }).missing, ['home'], 'the home never comes from an LLM');
+  for (const bad of [null, 'text', [], { ...good, type: 'gift' }, { ...good, amount: -5 }, { ...good, paid: 'yes' },
     { ...good, hours: '2' }, { ...good, hours: 90 }, { ...good, task: 'driving' }, { ...good, date: '2027-01-01' }]) {
     assert.equal(validateParsed(bad, { today: TODAY }), null, JSON.stringify(bad));
   }

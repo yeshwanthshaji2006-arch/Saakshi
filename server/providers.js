@@ -4,10 +4,12 @@
 
 const crypto = require('node:crypto');
 const { validateParsed } = require('./parser');
-const { EMPLOYERS, TASKS, ENTRY_TYPES, StoreError } = require('./store');
+const { TASKS, ENTRY_TYPES, StoreError } = require('./store');
 
 const LLM_TIMEOUT_MS = 6000;
 const SARVAM_TIMEOUT_MS = 12000;
+const CALL_WAIT_MS = 60000;
+const CALL_LIFE_MS = 5 * 60 * 1000;
 const SARVAM_URL = 'https://api.sarvam.ai';
 const SPEECH_CODES = { hi: 'hi-IN', ta: 'ta-IN', en: 'en-IN' };
 const SARVAM_VOICES = { hi: 'ritu_hi_customer', ta: 'gokul_ta_narration', en: 'ishita_en_customer' };
@@ -16,10 +18,12 @@ const TWILIO_VOICES = { hi: 'Google.hi-IN-Standard-A', ta: 'Google.ta-IN-Standar
 function createProviders(env = process.env, fetchFn = fetch) {
   const get = (name, fallback = '') => String(env[name] || '').trim() || fallback;
   const publicUrl = get('PUBLIC_BASE_URL').replace(/\/+$/, '');
+  const allowedNumbers = new Set(get('TWILIO_ALLOWED_NUMBERS').split(',').map((n) => n.replace(/[\s-]/g, '')).filter(Boolean));
   const has = {
     llm: Boolean(get('LLM_API_KEY')),
     sarvam: Boolean(get('SARVAM_API_KEY')),
-    twilio: ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM_NUMBER'].every((n) => get(n)) && /^https:\/\//.test(publicUrl),
+    twilio: ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM_NUMBER'].every((n) => get(n))
+      && allowedNumbers.size > 0 && /^https:\/\//.test(publicUrl),
   };
 
   function status() {
@@ -37,7 +41,6 @@ function createProviders(env = process.env, fetchFn = fetch) {
       'You extract one household work entry from a short spoken sentence in Hindi, Tamil, English or a mix.',
       `Today is ${today}. Reply with JSON only, with exactly these keys:`,
       `type: one of ${ENTRY_TYPES.join(', ')} or null. "payment" is salary received; "advance" is money taken early.`,
-      `employer: one of ${Object.keys(EMPLOYERS).join(', ')} or null. Use null if two are named or the name is not listed.`,
       `task: one of ${TASKS.join(', ')}, or several joined with "+" in that order, or null.`,
       'hours: a number or null. amount: whole rupees or null. paid: true or false for leave only, else null.',
       'date: YYYY-MM-DD. Use today when no day is said. Use null when the day is in the future or unclear.',
@@ -108,17 +111,20 @@ function createProviders(env = process.env, fetchFn = fetch) {
 
   // ---- Twilio ----
 
-  // Only Indian mobile numbers, and only listed ones when a list is set.
-  // Short numbers such as 112 can never be called.
-  function assertCallable(number) {
-    const allowed = get('TWILIO_ALLOWED_NUMBERS').split(',').map((n) => n.trim()).filter(Boolean);
-    if (!/^\+91[6-9]\d{9}$/.test(number)) throw new StoreError('Enter an Indian mobile number, such as +919800000000');
-    if (allowed.length && !allowed.includes(number)) throw new StoreError('This number is not on the allowed list', 403);
-  }
+  // Anyone can type any number when they sign up. So Haazri only calls Indian
+  // mobiles on the operator's own list. Short numbers such as 112 never pass.
+  const canCall = (number) => has.twilio && /^\+91[6-9]\d{9}$/.test(number) && allowedNumbers.has(number);
 
-  async function placeCall(to, lang) {
-    if (!has.twilio) throw new StoreError('Twilio keys not set. The call is simulated.', 503);
-    assertCallable(to);
+  const pendingCalls = new Map(); // one-time token -> who the call is for
+  const lastCall = new Map(); // number -> time
+
+  async function placeCall(number, details) {
+    if (!canCall(number)) throw new StoreError('Real phone calls are not set up for this number', 403);
+    if (Date.now() - (lastCall.get(number) || 0) < CALL_WAIT_MS) throw new StoreError('Please wait a minute before another call', 429);
+    lastCall.set(number, Date.now());
+    const token = crypto.randomBytes(16).toString('hex');
+    for (const [key, call] of pendingCalls) if (Date.now() - call.at > CALL_LIFE_MS) pendingCalls.delete(key);
+    pendingCalls.set(token, { ...details, at: Date.now() });
     const sid = get('TWILIO_ACCOUNT_SID');
     let response;
     try {
@@ -126,14 +132,24 @@ function createProviders(env = process.env, fetchFn = fetch) {
         method: 'POST',
         headers: { Authorization: `Basic ${Buffer.from(`${sid}:${get('TWILIO_AUTH_TOKEN')}`).toString('base64')}` },
         body: new URLSearchParams({
-          To: to, From: get('TWILIO_FROM_NUMBER'), Url: `${publicUrl}/twilio/voice?lang=${lang}`, Method: 'POST',
+          To: number, From: get('TWILIO_FROM_NUMBER'), Url: `${publicUrl}/twilio/voice?call=${token}`, Method: 'POST',
         }),
         signal: AbortSignal.timeout(SARVAM_TIMEOUT_MS),
       });
     } catch {
-      throw new StoreError('Twilio did not respond. Use the simulated call.', 502);
+      response = { ok: false, status: 'no reply' };
     }
-    if (!response.ok) throw new StoreError(`Twilio could not place the call (HTTP ${response.status}). Use the simulated call.`, 502);
+    if (!response.ok) {
+      pendingCalls.delete(token);
+      console.warn(`Twilio could not place a call (${response.status}).`);
+      throw new StoreError('The phone call could not be placed', 502);
+    }
+  }
+
+  function takeCall(token) {
+    const call = pendingCalls.get(token);
+    pendingCalls.delete(token);
+    return call && Date.now() - call.at < CALL_LIFE_MS ? call : null;
   }
 
   // Proves a webhook really came from Twilio.
@@ -146,7 +162,7 @@ function createProviders(env = process.env, fetchFn = fetch) {
     return received.length === expected.length && crypto.timingSafeEqual(received, expected);
   }
 
-  return { has, publicUrl, status, understand, speechToText, textToSpeech, placeCall, isFromTwilio };
+  return { has, publicUrl, status, understand, speechToText, textToSpeech, canCall, placeCall, takeCall, isFromTwilio };
 }
 
 const escapeXml = (text) => String(text).replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -161,4 +177,7 @@ function twiml({ lines, lang, next }) {
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
 }
 
-module.exports = { createProviders, twiml, SPEECH_CODES };
+// Declines the incoming call, so a missed call costs the caller nothing.
+const rejectCall = () => '<?xml version="1.0" encoding="UTF-8"?><Response><Reject reason="busy"/></Response>';
+
+module.exports = { createProviders, twiml, rejectCall };

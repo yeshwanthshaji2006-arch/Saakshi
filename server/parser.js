@@ -5,14 +5,9 @@
 
 const { normalise, compileTerms, findTerms } = require('./text');
 const { findNumbers } = require('./numbers');
+const { findHomes } = require('./names');
 const { todayIST, addDays, monthOf, isDate } = require('./dates');
-const { EMPLOYERS, TASKS, ENTRY_TYPES, FIELDS_BY_TYPE, validHours, validAmount } = require('./store');
-
-const EMPLOYER_TERMS = {
-  joshi: compileTerms(['joshi*', 'joshy*', 'जोशी*', 'जोषी*', 'ஜோஷி*', 'ஜோசி*']),
-  sharma: compileTerms(['sharma*', 'शर्मा*', 'ஷர்மா*', 'சர்மா*']),
-  mehta: compileTerms(['mehta*', 'mehtha*', 'मेहता*', 'महता*', 'மேத்தா*', 'மேஹ்தா*', 'மெஹ்தா*', 'மேதா*']),
-};
+const { TASKS, ENTRY_TYPES, FIELDS_BY_TYPE, validHours, validAmount } = require('./store');
 
 const TASK_TERMS = {
   cooking: compileTerms(['khana', 'khaana', 'khane', 'cook', 'cooked', 'cooking', 'rasoi', 'roti',
@@ -25,6 +20,8 @@ const TASK_TERMS = {
   laundry: compileTerms(['kapde', 'kapade', 'kapdo', 'laundry', 'clothes', 'कपड़े', 'कपड़ों', 'thuni*', 'துணி*']),
   childcare: compileTerms(['baccha*', 'bachcha*', 'bacche', 'bachche', 'bachchon', 'bacchon', 'childcare', 'child', 'children', 'baby', 'babysitting',
     'बच्चा', 'बच्चे', 'बच्चों', 'kuzhandhai*', 'kuzhanthai*', 'kulandhai*', 'குழந்தை*']),
+  eldercare: compileTerms(['bujurg*', 'buzurg*', 'dadaji', 'dadiji', 'elder care', 'eldercare', 'elderly', 'patient', 'बुजुर्ग*', 'मरीज*',
+    'muthiyor*', 'vayadhana*', 'முதியோர்*', 'முதியவர்*', 'வயதான*']),
 };
 // "bartan saaf kiye" is dishes. These words mean cleaning only when no other task is said.
 const WEAK_CLEANING = compileTerms(['saaf', 'saf', 'clean', 'cleaned', 'साफ']);
@@ -94,9 +91,13 @@ function findGroup(tokens, groups) {
   return [...new Set(withoutNegated(tokens, hits).map((hit) => hit.value))];
 }
 
-function findEmployer(tokens) {
-  const found = findGroup(tokens, EMPLOYER_TERMS);
-  return found.length === 1 ? found[0] : null; // two names: ask which one
+// Two names: ask which one. `expect` allows "1" or "do" to pick from the list.
+function findHome(tokens, homes, expect) {
+  const found = [...new Set(withoutNegated(tokens, findHomes(tokens, homes)).map((hit) => hit.value))];
+  if (found.length) return found.length === 1 ? found[0] : null;
+  if (expect !== 'home') return null;
+  const number = single(findNumbers(tokens).map((n) => n.value));
+  return Number.isInteger(number) && homes[number - 1] ? homes[number - 1].id : null;
 }
 
 function findTask(tokens) {
@@ -208,8 +209,9 @@ function finish(result) {
   return { ...result, missing, confidence: Math.round(((needed - missing.length) / needed) * 100) / 100 };
 }
 
+// `homes` is this worker's own list: [{ id, names }].
 // `expect` is the one detail Haazri just asked for, so "do" can mean 2 hours.
-function parse(text, { today = todayIST(), expect = null } = {}) {
+function parse(text, { today = todayIST(), expect = null, homes = [] } = {}) {
   const tokens = prepare(text);
   const quantities = readQuantities(tokens);
   const task = findTask(tokens);
@@ -222,7 +224,7 @@ function parse(text, { today = todayIST(), expect = null } = {}) {
   const wantsAmount = type === 'advance' || type === 'payment' || expect === 'amount';
   return finish({
     type,
-    employer: findEmployer(tokens),
+    home: findHome(tokens, homes, expect),
     task: isWork ? task : null,
     hours: isWork ? hours : null,
     amount: wantsAmount ? findAmount(tokens, quantities, expect) : null,
@@ -233,12 +235,12 @@ function parse(text, { today = todayIST(), expect = null } = {}) {
 }
 
 // Checks anything an LLM returned against the same rules. Returns null when it
-// is not usable, so the caller falls back to parse().
+// is not usable, so the caller falls back to parse(). The home is never asked
+// of an LLM, so a worker's list of employers is never sent to one.
 function validateParsed(raw, { today = todayIST() } = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const { type = null, employer = null, task = null, hours = null, amount = null, paid = null, date = null } = raw;
+  const { type = null, task = null, hours = null, amount = null, paid = null, date = null } = raw;
   const ok = (type === null || ENTRY_TYPES.includes(type))
-    && (employer === null || (typeof employer === 'string' && Object.hasOwn(EMPLOYERS, employer)))
     && (task === null || (typeof task === 'string' && task.split('+').every((t) => TASKS.includes(t))))
     && (hours === null || validHours(hours))
     && (amount === null || validAmount(amount))
@@ -247,7 +249,7 @@ function validateParsed(raw, { today = todayIST() } = {}) {
   if (!ok) return null;
   return finish({
     type,
-    employer,
+    home: null,
     task: type === 'work' ? task : null,
     hours: type === 'work' ? hours : null,
     amount: type === 'advance' || type === 'payment' ? amount : null,
@@ -297,7 +299,7 @@ function classifyReply(text) {
 
 // Which detail does she want to change, when she names it without a new value?
 const FIELD_WORDS = {
-  employer: compileTerms(['ghar', 'home', 'house', 'naam', 'name', 'घर', 'नाम', 'veedu', 'வீடு', 'வீட்டை']),
+  home: compileTerms(['ghar', 'home', 'house', 'naam', 'name', 'घर', 'नाम', 'veedu', 'வீடு', 'வீட்டை']),
   task: compileTerms(['kaam', 'task', 'work', 'काम', 'velai', 'வேலை', 'வேலையை']),
   hours: compileTerms(['ghanta', 'ghante', 'hours', 'time', 'samay', 'घंटा', 'घंटे', 'समय', 'टाइम', 'neram', 'நேரம்', 'நேரத்தை']),
   amount: compileTerms(['amount', 'paise', 'rupaye', 'पैसे', 'रकम', 'रुपये', 'panam', 'thogai', 'பணம்', 'தொகை']),
@@ -316,4 +318,4 @@ function isCancel(text) {
   return findTerms(normalise(text).split(' '), CANCEL).length > 0;
 }
 
-module.exports = { parse, validateParsed, missingFields, classifyReply, findFieldName, isCancel };
+module.exports = { parse, findHome: (text, homes) => findHome(prepare(text), homes, null), validateParsed, missingFields, classifyReply, findFieldName, isCancel };

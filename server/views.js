@@ -1,98 +1,80 @@
 'use strict';
-// What each person is allowed to see. These functions only ever receive the
-// work ledger, so no view here can include safety data.
+// What each person is allowed to see. These functions are never given the
+// private support store, so no view here can include support data.
 
-const { say, describe, asLang } = require('./i18n');
-const { classifyReply } = require('./parser');
+const { say, describe } = require('./i18n');
 const { calculatePay } = require('./pay');
-const { EMPLOYERS, StoreError } = require('./store');
+const { agreedTerms, StoreError } = require('./store');
 const { monthOf, isMonth } = require('./dates');
 
-function assertEmployer(id) {
-  if (typeof id !== 'string' || !Object.hasOwn(EMPLOYERS, id)) throw new StoreError('Unknown employer', 404);
-  return EMPLOYERS[id];
-}
-
-function common(entry, today, lang) {
-  const { entryId, rev, entryType, employer, task, hours, amount, paid, date, status } = entry;
-  return {
-    entryId, rev, entryType, employer, task, hours, amount, paid, date, status,
-    employerName: EMPLOYERS[employer].name,
-    text: describe(entry, today, asLang(lang)),
+// An employer sees a shared entry and their own replies. They never see
+// private entries, the worker's own words, or that either exists.
+function entryView(entry, { role, today, lang, events }) {
+  const { entryId, rev, entryType, home, task, hours, amount, paid, date, status, reply, history } = entry;
+  const shown = {
+    entryId, rev, entryType, home, task, hours, amount, paid, date, status, reply, history,
+    text: describe(entry, today, lang),
     english: describe(entry, today, 'en'),
   };
-}
-
-// The worker sees everything about her own work, including both accounts.
-function workerEntry(entry, today, lang) {
+  if (role !== 'worker') return shown;
   return {
-    ...common(entry, today, lang),
+    ...shown,
     workerWords: entry.workerWords,
-    reply: entry.reply,
-    history: entry.history,
-    canCorrect: monthOf(entry.date) === monthOf(today),
+    canCorrect: monthOf(date) === monthOf(today),
+    timeline: events.filter((e) => e.entryId === entryId).map(({ seq, type, at, hash }) => ({ seq, type, at, hash })),
   };
 }
 
-// The employer sees the structured entry and their own reply. Never her words.
-function employerEntry(entry, today, lang) {
+const visibleTo = (role, entries) => (role === 'worker' ? entries : entries.filter((e) => e.status !== 'private'));
+
+function termsView(terms, homeId, role, month) {
+  const proposed = terms.find((item) => item.home === homeId && item.status === 'proposed') || null;
+  const upcoming = terms.filter((item) => item.home === homeId && item.status === 'agreed' && item.fromMonth > month).pop() || null;
   return {
-    ...common(entry, today, lang),
-    prompt: say('employer_prompt', lang, { entry, today }),
-    reply: entry.reply,
+    agreed: agreedTerms(terms, homeId, month),
+    upcoming,
+    proposed: proposed && { ...proposed, canAnswer: proposed.by !== role },
   };
 }
 
-function employerView(ledger, employer, today, lang) {
-  assertEmployer(employer);
-  const mine = ledger.entries().filter((e) => e.employer === employer);
-  const show = (entry) => employerEntry(entry, today, lang);
-  return {
-    employer: { id: employer, name: EMPLOYERS[employer].name },
-    waiting: mine.filter((e) => e.status === 'recorded').map(show),
-    answered: mine.filter((e) => e.status !== 'recorded' && monthOf(e.date) === monthOf(today)).map(show).reverse(),
+// `people` holds the names each side needs: { workerName, employerName }.
+function homeView({ home, role, people, ledger, month }) {
+  const view = {
+    id: home.id,
+    title: role === 'worker' ? home.name : people.workerName,
+    linked: Boolean(home.employerId),
+    terms: termsView(ledger.terms(), home.id, role, month),
+    waiting: ledger.entries().filter((e) => e.home === home.id && e.status === 'recorded').length,
   };
+  if (role !== 'worker') return view;
+  return { ...view, employerName: people.employerName, sharing: home.sharing };
 }
 
-function employerReply(ledger, { employer, entryId, rev, words, reason, lang }) {
-  assertEmployer(employer);
-  if (ledger.get(entryId).employer !== employer) throw new StoreError('Entry not found', 404);
-  const answer = classifyReply(words);
-  if (answer === 'unclear') return { outcome: 'unclear', line: say('employer_unclear', lang) };
-  if (answer === 'yes') {
-    ledger.confirmEntry(entryId, rev, words);
-    return { outcome: 'confirmed', line: say('employer_yes', lang) };
-  }
-  if (!String(reason || '').trim()) return { outcome: 'need_reason', line: say('employer_reason', lang) };
-  ledger.disputeEntry(entryId, rev, words, reason);
-  return { outcome: 'disputed', line: say('employer_no', lang) };
-}
-
-function summaryView(ledger, { employer, month, today, lang }) {
-  const { monthlyPay, scheduledDays } = assertEmployer(employer);
-  const entries = ledger.entries().filter((e) => e.employer === employer && monthOf(e.date) === month);
-  const pay = {
-    ...calculatePay({ monthlyPay, scheduledDays, entries }),
-    employer,
-    employerName: EMPLOYERS[employer].name,
-    month,
-    inProgress: month >= monthOf(today),
-  };
-  return { ...pay, line: say('monthly_summary', lang, pay) };
-}
-
-function historyView(ledger, { employer, month, today, lang }) {
-  assertEmployer(employer);
+function recordView({ home, role, people, ledger, month, today, lang }) {
   if (!isMonth(month)) throw new StoreError('Choose a valid month');
-  const all = ledger.entries();
+  const events = ledger.events();
+  const mine = visibleTo(role, ledger.entries().filter((e) => e.home === home.id));
+  const inMonth = mine.filter((e) => monthOf(e.date) === month);
+  const pay = calculatePay({ terms: agreedTerms(ledger.terms(), home.id, month), entries: inMonth });
+  const homeName = role === 'worker' ? home.name : people.workerName;
   return {
-    months: [...new Set([monthOf(today), ...all.map((e) => monthOf(e.date))])].sort().reverse(),
     month,
-    summary: summaryView(ledger, { employer, month, today, lang }),
-    entries: all.filter((e) => e.employer === employer && monthOf(e.date) === month)
+    months: [...new Set([monthOf(today), ...mine.map((e) => monthOf(e.date))])].sort().reverse(),
+    today,
+    homeName,
+    pay,
+    line: say('summary', lang, { pay, homeName, month }),
+    entries: inMonth
       .sort((a, b) => b.date.localeCompare(a.date) || b.rev - a.rev)
-      .map((entry) => workerEntry(entry, today, lang)),
+      .map((entry) => entryView(entry, { role, today, lang, events })),
   };
 }
 
-module.exports = { assertEmployer, workerEntry, employerView, employerReply, summaryView, historyView };
+function inboxView({ homes, ledgerFor, nameOf, today, lang }) {
+  return homes.flatMap((home) => ledgerFor(home.workerId).entries()
+    .filter((e) => e.home === home.id && e.status === 'recorded')
+    .map((entry) => ({ ...entryView(entry, { role: 'employer', today, lang }), workerName: nameOf(home.workerId) })))
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
+
+module.exports = { entryView, homeView, recordView, inboxView };

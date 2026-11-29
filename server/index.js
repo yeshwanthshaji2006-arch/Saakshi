@@ -1,40 +1,55 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const path = require('node:path');
 const express = require('express');
 const multer = require('multer');
 const QRCode = require('qrcode');
-const { createLedger, createCertificateStore, createSafetyStore, EMPLOYERS, WORKER, StoreError } = require('./store');
-const { createConversation } = require('./conversation');
-const { createProviders, twiml } = require('./providers');
-const { createDemo } = require('./demo');
-const { buildSeed, SEED_MONTH } = require('./seed');
-const { classifyReply } = require('./parser');
-const { asLang, say } = require('./i18n');
-const { todayIST, monthOf } = require('./dates');
-const views = require('./views');
-const certs = require('./certificates');
+const { createServices } = require('./services');
+const { StoreError } = require('./store');
+const { twiml, rejectCall } = require('./providers');
+const { runSystemCheck } = require('./selfcheck');
+const { parse } = require('./parser');
+const { asLang, say, describe } = require('./i18n');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-const PHONE_WAIT_MS = 20000;
+const COOKIE = 'haazri';
+const DESK_COOKIE = 'haazri_desk';
+const MONTH_SECONDS = 30 * 24 * 60 * 60;
+const DESK_MS = 8 * 60 * 60 * 1000;
+const CALLBACK_DELAY_MS = 2000;
+const PHONE_CALLBACK_DELAY_MS = 5000;
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; "
-    + "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    + "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'microphone=(self), camera=(), geolocation=()',
 };
 
-function createApp({ dataDir, env = process.env, today = () => todayIST(), fetchFn = fetch }) {
-  const ledger = createLedger(path.join(dataDir, 'work-ledger.json'), { today });
-  const certificates = createCertificateStore(path.join(dataDir, 'certificates.json'));
-  const safetyStore = createSafetyStore(path.join(dataDir, 'safety-requests.json'));
-  const providers = createProviders(env, fetchFn);
-  const conversation = createConversation({ ledger, safetyStore, understand: providers.understand, today });
-  const demo = createDemo({ ledger, certificates, safetyStore, conversation, today });
-  const demoOn = String(env.DEMO_MODE || 'true').toLowerCase() !== 'false';
+// Allows `max` requests per person in each time window.
+function createLimiter() {
+  const counts = new Map();
+  return (key, max, windowMs) => {
+    const now = Date.now();
+    if (counts.size > 10000) for (const [k, v] of counts) if (v.until < now) counts.delete(k);
+    const item = counts.get(key);
+    if (!item || item.until < now) counts.set(key, { count: 1, until: now + windowMs });
+    else if ((item.count += 1) > max) throw new StoreError('Too many tries. Please wait and try again.', 429);
+  };
+}
 
-  if (!ledger.exists()) ledger.seed(buildSeed());
+function readCookie(req, name) {
+  const part = String(req.headers.cookie || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(`${name}=`));
+  return part ? part.slice(name.length + 1) : '';
+}
+
+function createApp(options) {
+  const haazri = createServices(options);
+  const { accounts, live, providers, workerCalls, employerCalls, certificates, support, vault } = haazri;
+  const limit = createLimiter();
+  const deskSessions = new Map();
+  const MINUTE = 60 * 1000;
 
   const app = express();
   app.disable('x-powered-by');
@@ -50,121 +65,280 @@ function createApp({ dataDir, env = process.env, today = () => todayIST(), fetch
   const route = (handler) => async (req, res, next) => {
     try {
       const result = await handler(req, res);
-      if (!res.headersSent) res.json(result);
+      if (!res.headersSent) res.json(result ?? { ok: true });
     } catch (error) {
       next(error);
     }
   };
   const bodyOf = (req) => (req.body && typeof req.body === 'object' ? req.body : {});
+  const baseUrl = (req) => providers.publicUrl || `${req.protocol}://${req.get('host')}`;
+
+  // Wraps a route so it only runs for a signed-in person with the right role.
+  const signedIn = (role, handler) => route((req, res) => {
+    const user = accounts.userForToken(readCookie(req, COOKIE));
+    if (!user) throw new StoreError('Please sign in', 401);
+    if (role && user.role !== role) throw new StoreError('This page is for a different kind of account', 403);
+    return handler(user, req, res);
+  });
+
+  function openSession(req, res, user) {
+    res.cookie(COOKIE, accounts.startSession(user.id), {
+      httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge: MONTH_SECONDS * 1000, path: '/',
+    });
+    return { user };
+  }
 
   app.get('/healthz', (req, res) => res.json({ ok: true }));
+  app.get('/api/status', route(() => ({ providers: providers.status(), supportOn: haazri.supportOn })));
 
-  app.get('/api/status', route(() => ({
-    providers: providers.status(),
-    demo: demoOn,
-    employers: Object.values(EMPLOYERS).map(({ id, name }) => ({ id, name })),
-    worker: WORKER,
-    month: monthOf(today()),
+  // ---- Try it without an account. Uses the built-in rules and saves nothing ----
+
+  app.post('/api/understand', route((req) => {
+    limit(`understand:${req.ip}`, 60, MINUTE);
+    const { text, lang } = bodyOf(req);
+    const started = process.hrtime.bigint();
+    const parsed = parse(String(text || '').slice(0, 400), { today: haazri.today() });
+    const missing = parsed.missing.filter((field) => field !== 'home');
+    const summary = parsed.type && !missing.length
+      ? describe({ ...parsed, entryType: parsed.type }, haazri.today(), asLang(lang)) : null;
+    const { type, task, hours, amount, paid, date } = parsed;
+    return { type, task, hours, amount, paid, date, missing, summary, ms: Number(process.hrtime.bigint() - started) / 1e6 };
+  }));
+
+  let checking = null; // everyone waiting shares one run
+  app.post('/api/system-check', route((req) => {
+    limit(`check:${req.ip}`, 10, MINUTE);
+    checking = checking || runSystemCheck().finally(() => { checking = null; });
+    return checking;
+  }));
+
+  // ---- Accounts ----
+
+  app.post('/api/auth/signup', route(async (req, res) => {
+    limit(`auth:${req.ip}`, 60, 15 * MINUTE);
+    const { role, name, phone, pin, lang } = bodyOf(req);
+    return openSession(req, res, await accounts.signUp({ role, name, phone, pin, lang: asLang(lang) }));
+  }));
+
+  app.post('/api/auth/signin', route(async (req, res) => {
+    limit(`auth:${req.ip}`, 60, 15 * MINUTE);
+    const { role, phone, pin } = bodyOf(req);
+    return openSession(req, res, await accounts.signIn({ role, phone, pin }));
+  }));
+
+  app.post('/api/auth/signout', route((req, res) => {
+    const token = readCookie(req, COOKIE);
+    const user = accounts.userForToken(token);
+    if (user) {
+      accounts.endSession(token);
+      live.close(user.id); // other signed-in screens reconnect by themselves
+    }
+    res.clearCookie(COOKIE, { path: '/' });
+  }));
+
+  app.get('/api/me', signedIn(null, (user) => ({
+    user, homes: haazri.homesView(user), month: haazri.today().slice(0, 7), canPhone: providers.canCall(user.phone),
   })));
 
-  // ---- Worker call ----
+  app.post('/api/me/settings', signedIn(null, (user, req) => {
+    const { lang, phoneCalls } = bodyOf(req);
+    const changes = {};
+    if (lang !== undefined) changes.lang = asLang(lang);
+    if (typeof phoneCalls === 'boolean') changes.phoneCalls = phoneCalls;
+    return { user: accounts.updateUser(user.id, changes) };
+  }));
 
-  app.post('/api/call/start', route((req) => {
+  // Everything Haazri holds about this person, except private support data.
+  app.get('/api/me/export', signedIn(null, (user, req, res) => {
+    res.attachment('haazri-my-data.json');
+    return {
+      user,
+      homes: haazri.homesView(user),
+      ...(user.role === 'worker' && { record: haazri.ledgerFor(user.id).events(), certificates: certificates.listFor(user.id) }),
+    };
+  }));
+
+  app.post('/api/me/delete', signedIn(null, async (user, req, res) => {
+    await haazri.deleteAccount(user, bodyOf(req).pin);
+    res.clearCookie(COOKIE, { path: '/' });
+  }));
+
+  app.get('/api/events', signedIn(null, (user, req, res) => { live.connect(user.id, req, res); }));
+
+  // ---- Homes, invites and agreed terms ----
+
+  app.post('/api/homes', signedIn('worker', (user, req) => {
+    const { name, spokenName } = bodyOf(req);
+    return { id: haazri.addHome(user, { name, spokenName }).id };
+  }));
+
+  app.post('/api/homes/:home/sharing', signedIn('worker', (user, req) => {
+    accounts.setSharing(user, req.params.home, bodyOf(req).sharing);
+  }));
+
+  // The code goes after the #, so browsers never send it in a web address.
+  app.post('/api/homes/:home/invite', signedIn('worker', async (user, req) => {
+    const code = accounts.createInvite(user, req.params.home);
+    const url = `${baseUrl(req)}/#join=${code}`;
+    return { code, url, qr: await QRCode.toDataURL(url, { margin: 1, width: 360 }) };
+  }));
+
+  app.post('/api/homes/:home/unlink', signedIn(null, (user, req) => haazri.unlink(user, req.params.home)));
+
+  app.post('/api/invites/open', route((req) => {
+    limit(`invite:${req.ip}`, 30, 15 * MINUTE);
+    const home = accounts.findInvite(bodyOf(req).code);
+    return { workerName: haazri.nameOf(home.workerId) };
+  }));
+
+  app.post('/api/invites/accept', signedIn('employer', (user, req) => {
+    limit(`invite:${req.ip}`, 30, 15 * MINUTE);
+    return { id: haazri.acceptInvite(user, bodyOf(req).code).id };
+  }));
+
+  app.post('/api/homes/:home/terms', signedIn(null, (user, req) => {
+    const { monthlyPay, scheduledDays, paidLeaveDays } = bodyOf(req);
+    haazri.proposeTerms(user, req.params.home, { monthlyPay, scheduledDays, paidLeaveDays });
+  }));
+
+  app.get('/api/homes/:home/terms', signedIn(null, (user, req) => (
+    haazri.termsPrompt(user, req.params.home, asLang(req.query.lang)))));
+
+  app.post('/api/homes/:home/terms/:terms', signedIn(null, (user, req) => {
+    const { words, typed, lang } = bodyOf(req);
+    return haazri.answerTerms(user, req.params.home, req.params.terms, { words: String(words || ''), typed, lang: asLang(lang) });
+  }));
+
+  // ---- Records ----
+
+  app.get('/api/homes/:home/record', signedIn(null, (user, req) => (
+    haazri.record(user, req.params.home, req.query.month, asLang(req.query.lang)))));
+
+  app.get('/api/record/verify', signedIn('worker', (user) => haazri.ledgerFor(user.id).verify()));
+  app.get('/api/inbox', signedIn('employer', (user, req) => haazri.inbox(user, asLang(req.query.lang))));
+  app.post('/api/entries/:entry/share', signedIn('worker', (user, req) => haazri.shareEntry(user, req.params.entry)));
+
+  // ---- Calls ----
+
+  // A missed call. Haazri rings back, on a real phone when that is set up, or
+  // on the same screen that asked.
+  app.post('/api/call/missed', signedIn('worker', async (user, req) => {
+    limit(`missed:${user.id}`, 20, MINUTE);
+    if (bodyOf(req).phone === true) {
+      if (!user.phoneCalls) throw new StoreError('Turn on phone calls in your settings first', 403);
+      await providers.placeCall(user.phone, { kind: 'worker', userId: user.id });
+      return { mode: 'phone' };
+    }
+    const device = String(bodyOf(req).device || '').slice(0, 40);
+    setTimeout(() => live.send(user.id, { type: 'incoming', device }), CALLBACK_DELAY_MS);
+    return { mode: 'app' };
+  }));
+
+  app.post('/api/call/start', signedIn('worker', (user, req) => {
     const { lang, entryId } = bodyOf(req);
-    return conversation.start({ lang, entryId });
+    return workerCalls.start(user.id, { lang: asLang(lang), entryId });
   }));
 
-  app.post('/api/call/turn', route(async (req) => {
-    const { sessionId, text, lang } = bodyOf(req);
-    const { entryId, ...result } = await conversation.turn(sessionId, text);
-    return { ...result, entry: entryId ? views.workerEntry(ledger.get(entryId), today(), lang) : null };
+  app.post('/api/call/turn', signedIn('worker', (user, req) => {
+    const { sessionId, text } = bodyOf(req);
+    return workerCalls.turn(user.id, sessionId, text);
   }));
 
-  // ---- Employer ----
-
-  app.get('/api/employer/:employer', route((req) => (
-    views.employerView(ledger, req.params.employer, today(), asLang(req.query.lang))
-  )));
-
-  app.post('/api/employer/:employer/entries/:entryId/reply', route((req) => {
-    const { rev, words, reason, lang } = bodyOf(req);
-    const { employer, entryId } = req.params;
-    return views.employerReply(ledger, { employer, entryId, rev, words: String(words || ''), reason, lang });
+  app.post('/api/reply/start', signedIn('employer', (user, req) => {
+    const { lang, entryId, dispute } = bodyOf(req);
+    return employerCalls.start(user.id, { lang: asLang(lang), entryId, dispute: dispute === true });
   }));
 
-  // ---- Work history, ledger check and sharing ----
-
-  app.get('/api/history', route((req) => views.historyView(ledger, {
-    employer: req.query.employer || 'joshi',
-    month: req.query.month || monthOf(today()),
-    today: today(),
-    lang: asLang(req.query.lang),
-  })));
-
-  app.get('/api/ledger/verify', route(() => ledger.verify()));
-
-  app.post('/api/share/preview', route((req) => {
-    const { employer, month, lang } = bodyOf(req);
-    const preview = certs.preview(ledger, employer, month);
-    return { preview, line: say('share_ask', lang, { preview }) };
+  app.post('/api/reply/turn', signedIn('employer', (user, req) => {
+    const { sessionId, text, typed } = bodyOf(req);
+    return employerCalls.turn(user.id, sessionId, text, typed === true);
   }));
 
-  // `words` is her spoken answer. Tapping the Share button sends confirmed: true.
-  app.post('/api/certificates', route((req) => {
-    const { employer, month, lang, words, confirmed } = bodyOf(req);
-    const answer = confirmed === true ? 'yes' : classifyReply(words);
-    if (answer === 'unclear') return { outcome: 'unclear', line: say('not_heard', lang) };
-    if (answer !== 'yes') return { outcome: 'not_shared', line: say('share_no', lang) };
-    const { id } = certs.create(ledger, certificates, employer, month);
-    return { outcome: 'created', id, line: say('share_yes', lang) };
+  // ---- Certificates ----
+
+  app.get('/api/certificates', signedIn('worker', (user) => certificates.listFor(user.id)));
+
+  app.post('/api/certificates/preview', signedIn('worker', (user, req) => {
+    const { homeId, month, lang } = bodyOf(req);
+    return haazri.previewCertificate(user, homeId, month, asLang(lang));
   }));
 
-  const findCertificate = (id) => {
-    const certificate = certificates.get(id);
-    if (!certificate) throw new StoreError('Certificate not found', 404);
-    return certificate;
-  };
-
-  app.get('/api/certificates/:id', route((req) => findCertificate(req.params.id)));
-
-  app.get('/api/certificates/:id/verify', route((req) => {
-    const certificate = findCertificate(req.params.id);
-    return { ...certs.verify(ledger, certificate), certificate };
+  app.post('/api/certificates', signedIn('worker', (user, req) => {
+    const { homeId, month, words, lang } = bodyOf(req);
+    return haazri.createCertificate(user, { homeId, month, words: String(words || ''), lang: asLang(lang) });
   }));
 
+  app.post('/api/certificates/:id/cancel', signedIn('worker', (user, req) => certificates.cancel(user.id, req.params.id)));
+
+  // These three are public. The long random ID is the key to a certificate.
+  app.get('/api/certificates/:id', route((req) => certificates.publicView(certificates.get(req.params.id))));
+  app.get('/api/certificates/:id/verify', route((req) => haazri.verifyCertificate(req.params.id)));
   app.get('/api/certificates/:id/qr.svg', route(async (req, res) => {
-    const { id } = findCertificate(req.params.id);
-    const base = providers.publicUrl || `${req.protocol}://${req.get('host')}`;
-    const svg = await QRCode.toString(`${base}/verify.html?id=${id}`, { type: 'svg', margin: 1 });
+    const { body } = certificates.get(req.params.id);
+    const svg = await QRCode.toString(`${baseUrl(req)}/verify.html?id=${body.id}`, { type: 'svg', margin: 1 });
     res.type('image/svg+xml').send(svg);
   }));
 
-  // ---- Optional speech services ----
+  // ---- Private support settings. Both replies are always the same ----
+
+  app.post('/api/support', signedIn('worker', async (user, req) => {
+    const { pin, sentence, again, phone, time } = bodyOf(req);
+    await haazri.setSupport(user, { pin, sentence, again, phone, time });
+  }));
+  app.post('/api/support/off', signedIn('worker', (user, req) => haazri.clearSupport(user, bodyOf(req).pin)));
+
+  // ---- Counsellor desk. It has its own sign-in, apart from all accounts ----
+
+  const atDesk = (handler) => route((req, res) => {
+    const until = deskSessions.get(readCookie(req, DESK_COOKIE));
+    if (!haazri.supportOn || !until || until < Date.now()) throw new StoreError('Please enter the access code', 401);
+    return handler(req, res);
+  });
+
+  app.post('/api/desk/signin', route((req, res) => {
+    limit(`desk:${req.ip}`, 10, 15 * MINUTE);
+    limit('desk:all', 100, 60 * MINUTE);
+    if (!haazri.supportOn) throw new StoreError('Private support is switched off', 403);
+    if (!vault.isDeskCode(bodyOf(req).code)) throw new StoreError('The access code is not right', 401);
+    for (const [key, until] of deskSessions) if (until < Date.now()) deskSessions.delete(key);
+    const token = crypto.randomBytes(32).toString('base64url');
+    deskSessions.set(token, Date.now() + DESK_MS);
+    res.cookie(DESK_COOKIE, token, { httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge: DESK_MS, path: '/api/desk' });
+  }));
+  app.post('/api/desk/signout', route((req, res) => {
+    deskSessions.delete(readCookie(req, DESK_COOKIE));
+    live.close('desk');
+    res.clearCookie(DESK_COOKIE, { path: '/api/desk' });
+  }));
+  app.get('/api/desk/requests', atDesk(() => support.requests().reverse()));
+  app.post('/api/desk/requests/:id', atDesk((req) => {
+    support.setStatus(req.params.id, bodyOf(req).status);
+    live.send('desk', { type: 'changed' });
+  }));
+  app.get('/api/desk/events', atDesk((req, res) => { live.connect('desk', req, res); }));
+
+  // ---- Optional speech services. Only for people who are signed in ----
 
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
+  const checkSignedIn = (req, res, next) => {
+    if (accounts.userForToken(readCookie(req, COOKIE))) next();
+    else next(new StoreError('Please sign in', 401));
+  };
 
-  app.post('/api/stt', upload.single('audio'), route(async (req) => {
+  app.post('/api/stt', checkSignedIn, upload.single('audio'), signedIn(null, async (user, req) => {
+    limit(`speech:${user.id}`, 60, MINUTE);
     if (!req.file || !/^(audio|video)\//.test(req.file.mimetype)) throw new StoreError('No audio was received');
     return { text: await providers.speechToText(req.file, asLang(bodyOf(req).lang)) };
   }));
 
-  app.post('/api/tts', route(async (req, res) => {
+  app.post('/api/tts', signedIn(null, async (user, req, res) => {
+    limit(`speech:${user.id}`, 60, MINUTE);
     const text = String(bodyOf(req).text || '').trim();
-    if (!text || text.length > 600) throw new StoreError('Text must be 1 to 600 characters');
+    if (!text || text.length > 900) throw new StoreError('Text must be 1 to 900 characters');
     res.type('audio/mpeg').send(await providers.textToSpeech(text, asLang(bodyOf(req).lang)));
   }));
 
-  // ---- Optional real phone call ----
-
-  let lastPhoneCall = 0;
-  app.post('/api/phone/call', route(async (req) => {
-    if (Date.now() - lastPhoneCall < PHONE_WAIT_MS) throw new StoreError('Please wait 20 seconds before calling again', 429);
-    const number = String(bodyOf(req).number || '').replace(/[\s-]/g, '');
-    const placing = providers.placeCall(number, asLang(bodyOf(req).lang));
-    if (providers.has.twilio) lastPhoneCall = Date.now();
-    await placing;
-    return { ok: true };
-  }));
+  // ---- Real phone calls, through Twilio ----
 
   const phone = express.Router();
   phone.use(express.urlencoded({ extended: false, limit: '20kb' }));
@@ -172,67 +346,84 @@ function createApp({ dataDir, env = process.env, today = () => todayIST(), fetch
     if (providers.isFromTwilio(req)) next();
     else res.status(403).send('Forbidden');
   });
-  const answerPhone = (res, result, lang) => {
-    const next = result.done ? null : `/twilio/turn?session=${result.sessionId}&lang=${lang}`;
+
+  const sendCall = (res, result, kind, lang) => {
+    const next = result.done ? null : `/twilio/turn?kind=${kind}&lang=${lang}&session=${result.sessionId}`;
     res.type('text/xml').send(twiml({ lines: result.lines, lang, next }));
   };
-  phone.post('/voice', route((req, res) => {
-    const lang = asLang(req.query.lang);
-    answerPhone(res, conversation.start({ lang }), lang);
+
+  // A real missed call. Haazri declines it, then calls the saved number back.
+  phone.post('/incoming', route((req, res) => {
+    const worker = accounts.workerByPhone(String(req.body.From || ''));
+    if (worker?.phoneCalls) {
+      setTimeout(() => {
+        providers.placeCall(worker.phone, { kind: 'worker', userId: worker.id }).catch(() => {});
+      }, PHONE_CALLBACK_DELAY_MS);
+    }
+    res.type('text/xml').send(rejectCall());
   }));
+
+  phone.post('/voice', route((req, res) => {
+    const call = providers.takeCall(String(req.query.call || ''));
+    const user = call && accounts.getUser(call.userId);
+    const lang = asLang(user?.lang);
+    let result = { done: true, lines: [say('goodbye', lang)] };
+    try {
+      if (user && call.kind === 'worker') result = workerCalls.start(user.id, { lang });
+      else if (user) result = employerCalls.start(user.id, { lang, entryId: call.entryId });
+    } catch { /* the entry was answered or removed before the phone was picked up */ }
+    sendCall(res, result, call?.kind, lang);
+  }));
+
   phone.post('/turn', route(async (req, res) => {
     const lang = asLang(req.query.lang);
+    const kind = req.query.kind === 'employer' ? 'employer' : 'worker';
+    const calls = kind === 'employer' ? employerCalls : workerCalls;
+    const session = String(req.query.session || '');
     let result;
     try {
-      result = await conversation.turn(req.query.session, req.body.SpeechResult);
+      result = await calls.turn(calls.owner(session), session, req.body.SpeechResult);
     } catch {
-      result = { done: true, lines: [say('not_saved', lang)] };
+      result = { done: true, lines: [say(kind === 'employer' ? 'employer_none' : 'not_saved', lang)] };
     }
-    answerPhone(res, result, lang);
+    sendCall(res, result, kind, lang);
   }));
   app.use('/twilio', phone);
-
-  // ---- Demo only. The counsellor routes are the only ones that read safety requests ----
-
-  if (demoOn) {
-    app.get('/api/counsellor/requests', route(() => safetyStore.list().reverse()));
-    app.post('/api/counsellor/requests/:id/status', route((req) => safetyStore.setStatus(req.params.id, bodyOf(req).status)));
-
-    app.post('/api/demo/run/:name', route((req) => demo.run(req.params.name, bodyOf(req).lang)));
-    app.post('/api/demo/reset', route(() => {
-      conversation.clear();
-      ledger.seed(buildSeed());
-      certificates.clear();
-      safetyStore.clear();
-      return { ok: true, privacy: demo.privacyCheck('en') };
-    }));
-  }
 
   app.use(express.static(PUBLIC_DIR));
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 
-  // Error messages and logs never include what someone said.
+  // Error messages and logs never include what someone said, or who they are.
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
     const tooBig = error instanceof multer.MulterError;
     const known = error instanceof StoreError || tooBig;
     const status = tooBig ? 413 : error.status || 500;
-    if (!known && status >= 500) console.error(`${req.method} ${req.path.split('/').slice(0, 3).join('/')} failed: ${error.code || error.name}`);
+    if (status >= 500 && !known) {
+      console.error(`${req.method} ${req.path.split('/').slice(0, 3).join('/')} failed: ${error.code || error.name}`);
+    }
     const fallback = status < 500 ? 'That request was not valid' : 'Something went wrong. Please try again.';
     return res.status(status).json({ error: known ? error.message : fallback });
   });
 
+  app.locals.haazri = haazri;
   return app;
 }
 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
   const dataDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
-  const server = createApp({ dataDir }).listen(port, '0.0.0.0', () => {
+  const app = createApp({ dataDir });
+  const { haazri } = app.locals;
+  const server = app.listen(port, '0.0.0.0', () => {
     console.log(`Haazri is ready at http://localhost:${port}`);
+    if (haazri.supportOn && !process.env.COUNSELLOR_CODE) {
+      console.log(`Practice counsellor desk: http://localhost:${port}/desk.html  Access code: ${haazri.vault.deskCode}`);
+    }
   });
   for (const signal of ['SIGTERM', 'SIGINT']) {
     process.on(signal, () => {
+      haazri.live.closeAll();
       server.close(() => process.exit(0));
       server.closeIdleConnections();
     });

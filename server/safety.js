@@ -1,25 +1,19 @@
 'use strict';
 // The private safety signal. Fixed text matching only: no AI, and no guessing
-// from emotion. The sentences stay on the server. They are never sent to the
-// ledger, the work parser or an LLM.
+// from emotion. Each person chooses their own sentence. It is stored encrypted,
+// and never sent to the ledger, the work parser or an LLM.
 
 const { normalise } = require('./text');
 
 const MATCH_RATIO = 0.85;
 const PRIVATE_RATIO = 0.6;
 
-const SENTENCES = [
-  'kal steel ke dibbe saaf karungi',
-  'कल स्टील के डिब्बे साफ़ करूँगी',
-  'I will clean the steel boxes tomorrow',
-  'naalaikku steel dabba kazhuvuven',
-  'நாளைக்கு ஸ்டீல் டப்பா கழுவுவேன்',
-].map((sentence) => normalise(sentence));
-
+// The closing line must not sound like "saved". Someone whose answer was
+// unclear could otherwise hear a normal "saved" and think a request was sent.
 const SAFETY_LINES = {
-  hi: { question: 'क्या कल भी इसी समय?', closing: 'ठीक है, लिख लिया।' },
-  ta: { question: 'நாளைக்கும் இதே நேரமா?', closing: 'சரி, எழுதிக்கொண்டேன்.' },
-  en: { question: 'Same time tomorrow as well?', closing: 'Okay, noted.' },
+  hi: { question: 'क्या कल भी इसी समय?', closing: 'अच्छा, यह बात याद रहेगी।' },
+  ta: { question: 'நாளைக்கும் இதே நேரமா?', closing: 'சரி, இது நினைவில் இருக்கும்.' },
+  en: { question: 'Same time tomorrow as well?', closing: 'Alright, that will be remembered.' },
 };
 
 function toWords(text) {
@@ -52,43 +46,48 @@ function bestWindow(words, sentence, size) {
   return best;
 }
 
-// Slides a window with the same number of words as each sentence.
-function findMatch(words) {
-  let best = null;
-  for (const sentence of SENTENCES) {
-    const found = bestWindow(words, sentence, sentence.split(' ').length);
-    if (found.ratio >= MATCH_RATIO && (!best || found.ratio > best.ratio)) best = found;
-  }
-  return best;
+// Slides a window with the same number of words as the sentence.
+function findMatch(words, sentence) {
+  const found = bestWindow(words, sentence, sentence.split(' ').length);
+  return found.ratio >= MATCH_RATIO ? found : null;
 }
 
-// A close miss never starts a signal. It only keeps her raw words out of the
+// A close miss never starts a signal. It only keeps the raw words out of the
 // ledger and away from the LLM, in case it was a badly heard safety sentence.
-function isCloseMiss(words) {
-  return SENTENCES.some((sentence) => {
-    const count = sentence.split(' ').length;
-    return [-2, -1, 0, 1, 2].some((extra) => bestWindow(words, sentence, count + extra).ratio >= PRIVATE_RATIO);
-  });
+function isCloseMiss(words, sentence) {
+  const count = sentence.split(' ').length;
+  return [-2, -1, 0, 1, 2].some((extra) => count + extra > 1 && bestWindow(words, sentence, count + extra).ratio >= PRIVATE_RATIO);
 }
 
-// Runs before anything else looks at her words.
+// Runs before anything else looks at the words. `sentence` is null for anyone
+// who has not turned the signal on, and then nothing is ever matched.
 // `text` is safe to pass on. `keepPrivate` means: do not store or share it raw.
-function checkSafety(text) {
+function checkSafety(text, sentence) {
+  if (!sentence) return { matched: false, text: String(text), keepPrivate: false };
+  const wanted = normalise(sentence);
   let words = toWords(text);
   let matched = false;
-  for (let match = findMatch(words); match; match = findMatch(words)) {
+  for (let match = findMatch(words, wanted); match; match = findMatch(words, wanted)) {
     matched = true;
     words = [...words.slice(0, match.start), ...words.slice(match.start + match.size)];
   }
   return {
     matched,
     text: matched ? words.join(' ') : String(text),
-    keepPrivate: matched || isCloseMiss(words),
+    keepPrivate: matched || isCloseMiss(words, wanted),
   };
 }
 
-function containsSafetyText(text) {
-  return findMatch(toWords(text)) !== null;
+// Checks a new sentence. Returns a problem code, or null when it is fine.
+// It must be said the same way twice, be long enough not to happen by
+// accident, and be unlike anything this person has already said at work.
+function sentenceProblem(sentence, again, pastWords = []) {
+  const words = toWords(sentence);
+  const text = words.join(' ');
+  if (words.length < 4 || words.length > 14 || text.length < 18) return 'length';
+  if (similarity(text, normalise(again)) < MATCH_RATIO) return 'different';
+  if (pastWords.some((past) => checkSafety(past, text).keepPrivate)) return 'common';
+  return null;
 }
 
-module.exports = { checkSafety, containsSafetyText, similarity, SENTENCES, SAFETY_LINES };
+module.exports = { checkSafety, sentenceProblem, similarity, SAFETY_LINES };
