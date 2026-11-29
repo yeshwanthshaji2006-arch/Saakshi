@@ -1,1 +1,122 @@
-<title>Haazri</title>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Haazri: a voice work record</title>
+  <meta name="description" content="A voice-first work record for household workers in India.">
+  <meta name="theme-color" content="#8f2f17">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M6.6 10.8a15 15 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.2.4 2.4.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.200.2 2.400.6 3.600.1.400 0 .800-.2 1z"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.900V21h2v-3.100A7 7 0 0 0 19 11z"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h5v-6h4v6h5v-8h3z"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 5h16v2.500H4zm0 5.700h16v2.500H4zm0 5.800h16V19H4z"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.500 3A4.500 4.500 0 0 0 14 8v8a4.500 4.500 0 0 0 2.500-4zM14 3.200v2.100a7 7 0 0 1 0 13.400v2.100a9 9 0 0 0 0-17.600z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m9 16.200-4.200-4.200L3.400 13.400 9 19 21 7l-1.400-1.400z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10.600 4 2.400-.8 1.300L11 13.300V6h2z"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 2 1 21h22zm1 16h-2v-2h2zm0-4h-2V9h2z"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.500 3.800 10.700 9 12 5.200-1.300 9-6.500 9-12V5zm-2 16-4-4 1.400-1.400L10 14.200l6.600-6.600L18 9z"/></symbol>
+  </svg>
+
+  <section id="welcome" class="welcome" hidden>
+    <img src="icon.svg" alt="" width="88" height="88">
+    <h1>Haazri</h1>
+    <p class="welcome-names" aria-hidden="true">हाज़री · ஹாஜ்ரி</p>
+    <div id="language-buttons" class="language-buttons"></div>
+  </section>
+
+  <div id="app" hidden>
+    <header class="topbar">
+      <img src="icon.svg" alt="" width="40" height="40">
+      <div class="brand"><strong>Haazri</strong><span data-t="tagline"></span></div>
+      <button id="change-language" class="button quiet small" type="button"></button>
+    </header>
+
+    <div class="chips" id="chips" aria-label="Services in use"></div>
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <main>
+      <section id="view-call" class="view">
+        <div class="phone">
+          <div class="phone-speaker" aria-hidden="true"></div>
+          <div class="phone-screen" id="phone-screen">
+            <div id="phone-status" class="phone-status" aria-live="polite"></div>
+            <div id="phone-lines" class="lines" aria-live="polite"></div>
+            <div id="phone-result"></div>
+          </div>
+          <div id="phone-actions" class="phone-actions"></div>
+          <div class="keypad" aria-hidden="true">
+            <i>1</i><i>2</i><i>3</i><i>4</i><i>5</i><i>6</i><i>7</i><i>8</i><i>9</i><i>*</i><i>0</i><i>#</i>
+          </div>
+        </div>
+        <div id="call-panel"></div>
+        <form id="real-phone" class="card real-phone" hidden>
+          <label for="phone-number" data-t="phoneLabel"></label>
+          <div class="row">
+            <input id="phone-number" type="tel" inputmode="tel" autocomplete="tel" placeholder="+91 98000 00000" required>
+            <button class="button primary" type="submit" data-t="phoneGo"></button>
+          </div>
+          <p id="phone-message" class="muted" role="status"></p>
+        </form>
+      </section>
+
+      <section id="view-employer" class="view" hidden>
+        <h2 data-t="employerTitle"></h2>
+        <p class="muted" data-t="employerHint"></p>
+        <div id="employer-picker" class="picker"></div>
+        <div id="employer-active"></div>
+        <div id="employer-waiting" class="stack"></div>
+        <h3 id="answered-title" data-t="answered" hidden></h3>
+        <div id="employer-answered" class="stack"></div>
+      </section>
+
+      <section id="view-history" class="view" hidden>
+        <h2 data-t="historyTitle"></h2>
+        <p id="integrity" class="integrity" role="status" hidden></p>
+        <label class="field"><span data-t="month"></span><select id="month-select"></select></label>
+        <div id="history-picker" class="picker"></div>
+        <div id="summary"></div>
+        <div id="share"></div>
+        <h3 data-t="entries"></h3>
+        <div id="history-entries" class="stack"></div>
+      </section>
+
+      <section id="view-counsellor" class="view" lang="en" hidden>
+        <p class="demo-warning"><strong>Demo only: no real alert is sent.</strong></p>
+        <h2>Simulated counsellor</h2>
+        <p class="muted">A trained counsellor would see only these times and a status. There is no transcript, employer or home.</p>
+        <div id="counsellor-list" class="stack"></div>
+      </section>
+    </main>
+
+    <details id="demo" class="demo" lang="en" hidden>
+      <summary>Demo controls</summary>
+      <p class="muted">Each button runs a full case through the same code as a real call. Cases add real entries to this month. Use Reset to clear them.</p>
+      <div id="demo-buttons" class="demo-buttons"></div>
+      <div id="demo-result" aria-live="polite"></div>
+    </details>
+
+    <nav class="tabs" id="tabs">
+      <button type="button" data-view="call"><svg><use href="#i-phone"/></svg><span data-t="tabCall"></span></button>
+      <button type="button" data-view="employer"><svg><use href="#i-home"/></svg><span data-t="tabEmployer"></span></button>
+      <button type="button" data-view="history"><svg><use href="#i-list"/></svg><span data-t="tabHistory"></span></button>
+    </nav>
+  </div>
+
+  <footer class="banner">
+    <span lang="en">Demo prototype. Not an emergency service. Does not replace 112.</span>
+    <span id="banner-local" hidden></span>
+  </footer>
+
+  <noscript>Haazri needs JavaScript to run.</noscript>
+  <script src="i18n.js"></script>
+  <script src="voice.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
