@@ -3,7 +3,7 @@
 // data folder. The system check uses it with a temporary one.
 
 const path = require('node:path');
-const { createLedger, StoreError } = require('./store');
+const { createLedger, createMap, useDatabase, DB_ROOT, StoreError } = require('./store');
 const { createVault, createSupportStore } = require('./vault');
 const { createAccounts, cleanPhone } = require('./accounts');
 const { createCertificates } = require('./certificates');
@@ -22,12 +22,18 @@ const SENTENCE_PROBLEMS = {
   common: 'This is too close to something you have said about work. Choose a different sentence.',
 };
 
-function createServices({ dataDir, env = process.env, today = () => todayIST(), fetchFn = fetch }) {
+function createServices({ dataDir, database = null, env = process.env, today = () => todayIST(), fetchFn = fetch }) {
+  if (database) {
+    useDatabase(database);
+    dataDir = DB_ROOT;
+  }
   const vault = createVault(path.join(dataDir, 'keys'), env);
   const accounts = createAccounts(path.join(dataDir, 'accounts.json'));
   const support = createSupportStore(path.join(dataDir, 'support.json'), vault);
   const certificates = createCertificates(path.join(dataDir, 'certificates.json'), vault);
-  const live = createLive();
+  const live = createLive({ database });
+  // Everything that reads or saves data runs inside this.
+  const inState = database ? database.run : async (action) => action();
   const providers = createProviders(env, fetchFn);
   const supportOn = String(env.SUPPORT_SIGNAL || 'practice').toLowerCase() !== 'off';
 
@@ -86,6 +92,7 @@ function createServices({ dataDir, env = process.env, today = () => todayIST(), 
   }
 
   const workerCalls = createWorkerCalls({
+    savedCalls: createMap(path.join(dataDir, 'worker-calls.json'), vault),
     understand: providers.understand,
     today,
     getContext(userId) {
@@ -113,7 +120,9 @@ function createServices({ dataDir, env = process.env, today = () => todayIST(), 
     throw new StoreError('Entry not found', 404);
   }
 
-  const employerCalls = createEmployerCalls({ getEntry: getEmployerEntry, today });
+  const employerCalls = createEmployerCalls({
+    savedCalls: createMap(path.join(dataDir, 'employer-calls.json'), vault), getEntry: getEmployerEntry, today,
+  });
 
   // ---- Homes, terms and records ----
 
@@ -259,6 +268,7 @@ function createServices({ dataDir, env = process.env, today = () => todayIST(), 
   }
 
   return {
+    inState, limits: createMap(path.join(dataDir, 'limits.json')), deskSessions: createMap(path.join(dataDir, 'desk.json')),
     vault, accounts, support, certificates, live, providers, workerCalls, employerCalls, ledgerFor, supportOn, today, asLang,
     homesView, addHome, acceptInvite, unlink, proposeTerms, termsPrompt, answerTerms, record, inbox, shareEntry,
     previewCertificate, createCertificate, verifyCertificate, setSupport, clearSupport, deleteAccount, nameOf,

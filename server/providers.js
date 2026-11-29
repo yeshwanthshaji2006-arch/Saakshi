@@ -28,10 +28,12 @@ function createProviders(env = process.env, fetchFn = fetch) {
   const get = (name, fallback = '') => String(env[name] || '').trim() || fallback;
   const publicUrl = get('PUBLIC_BASE_URL').replace(/\/+$/, '');
   const allowedNumbers = new Set(get('TWILIO_ALLOWED_NUMBERS').split(',').map((n) => n.replace(/[\s-]/g, '')).filter(Boolean));
+  // Phone calls keep one-time links in memory, so they need a single server.
+  const isHosted = Boolean(get('DATABASE_URL'));
   const has = {
     llm: Boolean(get('LLM_API_KEY')),
     sarvam: Boolean(get('SARVAM_API_KEY')),
-    twilio: ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM_NUMBER'].every((n) => get(n))
+    twilio: !isHosted && ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM_NUMBER'].every((n) => get(n))
       && allowedNumbers.size > 0 && /^https:\/\//.test(publicUrl),
   };
 

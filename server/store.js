@@ -25,9 +25,18 @@ class StoreError extends Error {
   }
 }
 
+// Names that start with "@db" are saved in the database. Everything else is a
+// file. The system check always uses temporary files, even when hosted.
+const DB_ROOT = '@db'; // no colon: Windows would change the path
+let database = null;
+const useDatabase = (db) => { database = db; };
+const dbKey = (file) => (file.startsWith(DB_ROOT) ? file.replace(/\\/g, '/') : null);
+
 function readJson(file, fallback) {
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
+    const key = dbKey(file);
+    const text = key ? database.read(key) : fs.readFileSync(file, 'utf8');
+    return text === null ? fallback : JSON.parse(text);
   } catch (error) {
     if (error.code === 'ENOENT') return fallback;
     // Never replace a damaged file with an empty one: that would hide damage.
@@ -37,6 +46,10 @@ function readJson(file, fallback) {
 
 // Writes to a temporary file, then renames it, so a crash cannot leave half a file.
 function writeAtomic(file, content) {
+  if (dbKey(file)) {
+    database.write(dbKey(file), content);
+    return;
+  }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
   const handle = fs.openSync(temp, 'w', 0o600);
@@ -47,6 +60,36 @@ function writeAtomic(file, content) {
     fs.closeSync(handle);
   }
   fs.renameSync(temp, file);
+}
+
+function removeFile(file) {
+  if (dbKey(file)) database.write(dbKey(file), null);
+  else fs.rmSync(file, { force: true });
+}
+
+// A Map for short-lived data, such as calls in progress. With a database it is
+// saved, because the next request may reach a different server. Call set()
+// again after changing a stored object. `vault` encrypts it.
+function createMap(file, vault = null) {
+  if (!dbKey(file)) return new Map();
+  const load = () => {
+    const saved = readJson(file, null);
+    if (!saved) return new Map();
+    return new Map(vault ? vault.decrypt(saved) : saved);
+  };
+  const save = (map) => writeAtomic(file, JSON.stringify(vault ? vault.encrypt([...map]) : [...map]));
+  return {
+    get: (key) => load().get(key),
+    set(key, value) { save(load().set(key, value)); },
+    delete(key) {
+      const map = load();
+      if (map.delete(key)) save(map);
+    },
+    clear: () => save(new Map()),
+    keys: () => load().keys(),
+    get size() { return load().size; },
+    [Symbol.iterator]: () => load()[Symbol.iterator](),
+  };
 }
 
 const writeJson = (file, value) => writeAtomic(file, JSON.stringify(value, null, 1));
@@ -290,7 +333,7 @@ function createLedger(file, { today = () => todayIST() } = {}) {
       }
     },
 
-    remove: () => fs.rmSync(file, { force: true }),
+    remove: () => removeFile(file),
   };
 }
 
@@ -304,6 +347,7 @@ function agreedTerms(terms, home, month) {
 
 module.exports = {
   TASKS, ENTRY_TYPES, FIELDS_BY_TYPE, GENESIS_HASH, StoreError,
+  DB_ROOT, useDatabase, createMap,
   readJson, writeJson, writeAtomic, canonical, sha256, verifyChain, replay, agreedTerms, validHours, validAmount,
   createLedger,
 };

@@ -4,7 +4,7 @@
 
 const crypto = require('node:crypto');
 const { promisify } = require('node:util');
-const { readJson, writeJson, sha256, StoreError } = require('./store');
+const { readJson, writeJson, createMap, sha256, StoreError } = require('./store');
 const { normalise } = require('./text');
 
 const scrypt = promisify(crypto.scrypt);
@@ -37,7 +37,7 @@ function cleanPin(value) {
 }
 
 function createAccounts(file) {
-  const failures = new Map(); // phone or user -> { count, until }
+  const failures = createMap(`${file}.failures`); // phone or user -> { count, until }
 
   const load = () => readJson(file, { users: [], homes: [], sessions: [] });
 

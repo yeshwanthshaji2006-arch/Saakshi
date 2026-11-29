@@ -6,7 +6,7 @@ const express = require('express');
 const multer = require('multer');
 const QRCode = require('qrcode');
 const { createServices } = require('./services');
-const { StoreError } = require('./store');
+const { StoreError, sha256 } = require('./store');
 const { twiml, rejectCall } = require('./providers');
 const { runSystemCheck } = require('./selfcheck');
 const { parse } = require('./parser');
@@ -27,15 +27,18 @@ const SECURITY_HEADERS = {
   'Permissions-Policy': 'microphone=(self), camera=(), geolocation=()',
 };
 
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
 // Allows `max` requests per person in each time window.
-function createLimiter() {
-  const counts = new Map();
-  return (key, max, windowMs) => {
+function createLimiter(counts) {
+  return (name, max, windowMs) => {
+    const key = sha256(name).slice(0, 24); // so no internet addresses are saved
     const now = Date.now();
-    if (counts.size > 10000) for (const [k, v] of counts) if (v.until < now) counts.delete(k);
+    if (counts.size > 2000) for (const [k, v] of counts) if (v.until < now) counts.delete(k);
     const item = counts.get(key);
     if (!item || item.until < now) counts.set(key, { count: 1, until: now + windowMs });
-    else if ((item.count += 1) > max) throw new StoreError('Too many tries. Please wait and try again.', 429);
+    else if (item.count >= max) throw new StoreError('Too many tries. Please wait and try again.', 429);
+    else counts.set(key, { ...item, count: item.count + 1 });
   };
 }
 
@@ -44,16 +47,29 @@ function readCookie(req, name) {
   return part ? part.slice(name.length + 1) : '';
 }
 
-function createApp(options) {
+// Returned by a route to do slow or streaming work after its data is saved,
+// so nobody else has to wait for it.
+class After {
+  constructor(action) {
+    this.action = action;
+  }
+}
+const after = (action) => new After(action);
+
+// `background` keeps a hosted server awake until a short task finishes.
+function createApp({ background = (task) => task, ...options }) {
   const haazri = createServices(options);
-  const { accounts, live, providers, workerCalls, employerCalls, certificates, support, vault } = haazri;
-  const limit = createLimiter();
-  const deskSessions = new Map();
+  const { accounts, live, providers, workerCalls, employerCalls, certificates, support, vault, inState, deskSessions } = haazri;
+  const limit = createLimiter(haazri.limits);
+  const env = options.env || process.env;
+  const isHosted = Boolean(options.database);
+  const speechPerDay = Number(env.SPEECH_DAILY_LIMIT) || (isHosted ? 500 : Infinity);
   const MINUTE = 60 * 1000;
 
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 'loopback, linklocal, uniquelocal');
+  // Vercel sets the visitor's address itself, so visitors cannot fake it there.
+  app.set('trust proxy', isHosted && env.VERCEL ? true : 'loopback, linklocal, uniquelocal');
   app.use((req, res, next) => {
     res.set(SECURITY_HEADERS);
     if (/^\/(api|twilio)\//.test(req.path)) res.set('Cache-Control', 'no-store');
@@ -61,10 +77,12 @@ function createApp(options) {
   });
   app.use(express.json({ limit: '20kb' }));
 
-  // Sends whatever the handler returns as JSON, and passes errors on.
+  // Runs the handler, saves its changes, then sends what it returned as JSON.
+  // So nobody is told something was saved unless it really was.
   const route = (handler) => async (req, res, next) => {
     try {
-      const result = await handler(req, res);
+      let result = await inState(() => handler(req, res));
+      if (result instanceof After) result = await result.action();
       if (!res.headersSent) res.json(result ?? { ok: true });
     } catch (error) {
       next(error);
@@ -88,7 +106,7 @@ function createApp(options) {
     return { user };
   }
 
-  app.get('/healthz', (req, res) => res.json({ ok: true }));
+  app.get('/healthz', route(() => ({ ok: true })));
   app.get('/api/status', route((req) => ({
     providers: providers.status(),
     supportOn: haazri.supportOn,
@@ -112,8 +130,10 @@ function createApp(options) {
   let checking = null; // everyone waiting shares one run
   app.post('/api/system-check', route((req) => {
     limit(`check:${req.ip}`, 10, MINUTE);
-    checking = checking || runSystemCheck().finally(() => { checking = null; });
-    return checking;
+    return after(() => {
+      checking = checking || runSystemCheck().finally(() => { checking = null; });
+      return checking;
+    });
   }));
 
   // ---- Accounts ----
@@ -167,7 +187,7 @@ function createApp(options) {
     res.clearCookie(COOKIE, { path: '/' });
   }));
 
-  app.get('/api/events', signedIn(null, (user, req, res) => { live.connect(user.id, req, res); }));
+  app.get('/api/events', signedIn(null, (user, req, res) => after(() => live.connect(user.id, req, res))));
 
   // ---- Homes, invites and agreed terms ----
 
@@ -234,8 +254,10 @@ function createApp(options) {
       return { mode: 'phone' };
     }
     const device = String(bodyOf(req).device || '').slice(0, 40);
-    setTimeout(() => live.send(user.id, { type: 'incoming', device }), CALLBACK_DELAY_MS);
-    return { mode: 'app' };
+    return after(() => {
+      background(wait(CALLBACK_DELAY_MS).then(() => live.send(user.id, { type: 'incoming', device })));
+      return { mode: 'app' };
+    });
   }));
 
   app.post('/api/call/start', signedIn('worker', (user, req) => {
@@ -280,7 +302,7 @@ function createApp(options) {
   app.get('/api/certificates/:id/qr.svg', route(async (req, res) => {
     const { body } = certificates.get(req.params.id);
     const svg = await QRCode.toString(`${baseUrl(req)}/verify.html?id=${body.id}`, { type: 'svg', margin: 1 });
-    res.type('image/svg+xml').send(svg);
+    return after(() => { res.type('image/svg+xml').send(svg); });
   }));
 
   // ---- Private support settings. Both replies are always the same ----
@@ -294,7 +316,7 @@ function createApp(options) {
   // ---- Counsellor desk. It has its own sign-in, apart from all accounts ----
 
   const atDesk = (handler) => route((req, res) => {
-    const until = deskSessions.get(readCookie(req, DESK_COOKIE));
+    const until = deskSessions.get(sha256(readCookie(req, DESK_COOKIE)));
     if (!haazri.supportOn || !until || until < Date.now()) throw new StoreError('Please enter the access code', 401);
     return handler(req, res);
   });
@@ -306,11 +328,11 @@ function createApp(options) {
     if (!vault.isDeskCode(bodyOf(req).code)) throw new StoreError('The access code is not right', 401);
     for (const [key, until] of deskSessions) if (until < Date.now()) deskSessions.delete(key);
     const token = crypto.randomBytes(32).toString('base64url');
-    deskSessions.set(token, Date.now() + DESK_MS);
+    deskSessions.set(sha256(token), Date.now() + DESK_MS);
     res.cookie(DESK_COOKIE, token, { httpOnly: true, sameSite: 'strict', secure: req.secure, maxAge: DESK_MS, path: '/api/desk' });
   }));
   app.post('/api/desk/signout', route((req, res) => {
-    deskSessions.delete(readCookie(req, DESK_COOKIE));
+    deskSessions.delete(sha256(readCookie(req, DESK_COOKIE)));
     live.close('desk');
     res.clearCookie(DESK_COOKIE, { path: '/api/desk' });
   }));
@@ -319,27 +341,37 @@ function createApp(options) {
     support.setStatus(req.params.id, bodyOf(req).status);
     live.send('desk', { type: 'changed' });
   }));
-  app.get('/api/desk/events', atDesk((req, res) => { live.connect('desk', req, res); }));
+  app.get('/api/desk/events', atDesk((req, res) => after(() => live.connect('desk', req, res))));
 
   // ---- Optional speech services. Only for people who are signed in ----
 
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
-  const checkSignedIn = (req, res, next) => {
-    if (accounts.userForToken(readCookie(req, COOKIE))) next();
-    else next(new StoreError('Please sign in', 401));
+  const checkSignedIn = async (req, res, next) => {
+    try {
+      const user = await inState(() => accounts.userForToken(readCookie(req, COOKIE)));
+      next(user ? undefined : new StoreError('Please sign in', 401));
+    } catch (error) {
+      next(error);
+    }
+  };
+  // The daily limit protects the owner's credits. After it, people use browser speech.
+  const limitSpeech = (user) => {
+    if (!providers.has.sarvam) throw new StoreError('Sarvam AI key not set, using browser speech', 503);
+    limit(`speech:${user.id}`, 60, MINUTE);
+    if (speechPerDay !== Infinity) limit('speech:everyone', speechPerDay, 24 * 60 * MINUTE);
   };
 
   app.post('/api/stt', checkSignedIn, upload.single('audio'), signedIn(null, async (user, req) => {
-    limit(`speech:${user.id}`, 60, MINUTE);
+    limitSpeech(user);
     if (!req.file || !/^(audio|video)\//.test(req.file.mimetype)) throw new StoreError('No audio was received');
-    return { text: await providers.speechToText(req.file, asLang(bodyOf(req).lang)) };
+    return after(async () => ({ text: await providers.speechToText(req.file, asLang(bodyOf(req).lang)) }));
   }));
 
   app.post('/api/tts', signedIn(null, async (user, req, res) => {
-    limit(`speech:${user.id}`, 60, MINUTE);
+    limitSpeech(user);
     const text = String(bodyOf(req).text || '').trim();
     if (!text || text.length > 900) throw new StoreError('Text must be 1 to 900 characters');
-    res.type('audio/mpeg').send(await providers.textToSpeech(text, asLang(bodyOf(req).lang)));
+    return after(async () => { res.type('audio/mpeg').send(await providers.textToSpeech(text, asLang(bodyOf(req).lang))); });
   }));
 
   // ---- Real phone calls, through Twilio ----

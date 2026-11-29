@@ -76,9 +76,21 @@ async function ringForEntry(entryId) {
   ring({ title: entry.workerName, subtitle: t('ring_employer'), onAnswer: () => answerEntry(entryId, entry.workerName) });
 }
 
+// If the live link drops for a moment, the call back still rings.
+let callTimer = null;
+function ringForWorker() {
+  clearTimeout(callTimer);
+  callTimer = null;
+  if (!isBusy()) ring({ title: 'Haazri', subtitle: t('ring_worker'), onAnswer: () => startWorkerCall() });
+}
+function expectCall() {
+  clearTimeout(callTimer);
+  callTimer = setTimeout(ringForWorker, 5000);
+}
+
 function onMessage(message) {
   if (message.type === 'incoming') {
-    if (message.device === device && !isBusy()) ring({ title: 'Haazri', subtitle: t('ring_worker'), onAnswer: () => startWorkerCall() });
+    if (message.device === device && callTimer) ringForWorker();
     return;
   }
   refresh();
@@ -119,6 +131,8 @@ function openApp() {
 function signedOut() {
   events?.close();
   events = null;
+  clearTimeout(callTimer);
+  callTimer = null;
   Voice.setup({ sarvam: false });
   state.user = null;
   state.homes = [];
@@ -130,7 +144,7 @@ function signedOut() {
 
 async function start() {
   state.lang = savedLang();
-  setRefresh(refresh);
+  setRefresh(refresh, expectCall);
   setupWelcome(openApp);
   whenSignedOut(signedOut);
   document.addEventListener('pointerdown', () => Voice.unlock(), { once: true });

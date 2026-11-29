@@ -1,7 +1,7 @@
 'use strict';
 // Calls, one turn at a time: the worker's call, and the employer's call. The
-// app and real phone calls both use this code. Calls in progress live in
-// memory only and expire.
+// app and real phone calls both use this code. Calls in progress expire. They
+// are kept in memory, or encrypted in the database when there is one.
 
 const crypto = require('node:crypto');
 const { say } = require('./i18n');
@@ -15,8 +15,7 @@ const MAX_SESSIONS = 2000;
 const EMPTY_DRAFT = { type: null, home: null, task: null, hours: null, amount: null, paid: null, date: null };
 
 // Keeps calls in progress, and makes sure only their owner can continue one.
-function createSessions() {
-  const sessions = new Map();
+function createSessions(sessions = new Map()) {
   return {
     add(userId, data) {
       const now = Date.now();
@@ -26,6 +25,7 @@ function createSessions() {
       sessions.set(session.id, session);
       return session;
     },
+    save: (session) => sessions.set(session.id, session),
     owner: (id) => sessions.get(id)?.userId || null,
     async use(userId, id, fn) {
       const session = sessions.get(id);
@@ -37,10 +37,11 @@ function createSessions() {
       session.usedAt = Date.now();
       try {
         const result = await fn(session);
-        if (session.stage === 'done') sessions.delete(id);
         return result;
       } finally {
         session.busy = false;
+        if (session.stage === 'done') sessions.delete(id);
+        else sessions.set(id, session);
       }
     },
     removeUser(userId) {
@@ -53,8 +54,8 @@ function createSessions() {
 // getContext(userId) gives { user, homes, ledger, sentence, hideWords,
 // requestSupport, onShared }.
 
-function createWorkerCalls({ getContext, understand = async () => null, today = () => todayIST() }) {
-  const sessions = createSessions();
+function createWorkerCalls({ getContext, understand = async () => null, today = () => todayIST(), savedCalls }) {
+  const sessions = createSessions(savedCalls);
 
   function start(userId, { lang, entryId } = {}) {
     const { user, homes, ledger } = getContext(userId);
@@ -78,6 +79,7 @@ function createWorkerCalls({ getContext, understand = async () => null, today = 
       if (monthOf(entry.date) !== monthOf(today())) throw new StoreError('Only this month can be changed', 409);
       const { entryType, home, task, hours, amount, paid, date } = entry;
       Object.assign(session, { entryId, stage: 'change', draft: { type: entryType, home, task, hours, amount, paid, date } });
+      sessions.save(session);
       return reply(session, [say('ask_change', session.lang)]);
     }
     return reply(session, [say('greeting', session.lang, { name: user.name })]);
@@ -368,8 +370,8 @@ function createWorkerCalls({ getContext, understand = async () => null, today = 
 // ---- The employer's call ----
 // getEntry(userId, entryId) checks access and gives { entry, ledger, workerName, onReply }.
 
-function createEmployerCalls({ getEntry, today = () => todayIST() }) {
-  const sessions = createSessions();
+function createEmployerCalls({ getEntry, today = () => todayIST(), savedCalls }) {
+  const sessions = createSessions(savedCalls);
 
   // With dispute: true, an already confirmed entry goes straight to "what is wrong?"
   function start(userId, { lang, entryId, dispute = false }) {

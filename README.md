@@ -24,6 +24,23 @@ Open **http://localhost:3000**. After changing the code, use `docker compose up 
 
 Without Docker (Node.js 20.12 or newer): `npm ci`, then `npm start`. This also reads `.env`, if you have one. Run the tests with `npm test`.
 
+### Host it on Vercel (optional)
+
+Vercel has no permanent disk, so there Haazri uses Postgres instead of files. Docker does not use any of this. `api/index.js` starts the app, and `server/db.js` connects it to the database. Each action saves all its changes together, one action at a time across every server. Postgres also carries live messages between servers. Calls in progress and private support data are encrypted before they are saved.
+
+Before publishing, connect a Postgres database, such as Neon, in the same region (`sin1`, Singapore). Then add these settings to Vercel:
+
+| Setting | What to use |
+| --- | --- |
+| `DATABASE_URL` and `DATABASE_URL_UNPOOLED` | Neon adds these. Live messages need the second one |
+| `SUPPORT_KEY` | A long random value. If it is lost or changed, saved support data and calls in progress cannot be opened |
+| `CERTIFICATE_KEY` | An Ed25519 private key in PEM format, encoded as base64. If it changes, existing certificates will no longer be valid |
+| `COUNSELLOR_CODE` | A long random access code for the practice desk |
+| `SARVAM_API_KEY` | Optional |
+| `SPEECH_DAILY_LIMIT` | Optional. The most Sarvam AI requests allowed in 24 hours, for everyone together. The default is 500 with a database, and no limit without one |
+
+Live screens reconnect about every 5 minutes, because Vercel limits how long a request can run. No host can promise to be always online, and free plans have usage limits. Calls to real phones are off when a database is used.
+
 ## Try it with two people
 
 **Use Chrome, allow the microphone, and stay online.** Chrome's speech recognition uses an online service.
@@ -128,6 +145,7 @@ If your device has no Hindi or Tamil voice, Haazri shows its words on screen. Yo
 | `server/views.js`, `pay.js`, `certificates.js` | Who can see what, pay, and signed certificates |
 | `server/safety.js` | Finds the worker's own sentence with fixed text matching |
 | `server/live.js` | Sends live updates using Server-Sent Events |
+| `server/db.js`, `api/index.js`, `vercel.json` | Postgres storage and live messages, for Vercel only |
 | `server/i18n.js` | Almost every line Haazri speaks. The private support lines are in `safety.js` |
 | `server/providers.js` | Optional AI, Sarvam AI and Twilio services |
 | `public/js/voice.js` | Listening and speaking. On computers, one microphone connection is shared by the recogniser and the level ring, and stays open for the whole call |
@@ -217,7 +235,7 @@ When the worker gives a missed call, Haazri declines it and calls back after abo
 - **Speech services hear the whole call, including the private sentence.** Chrome, Sarvam AI or Twilio receives the speech before Haazri can check it, and may keep its own logs. With Sarvam AI on a computer, both Chrome and Sarvam AI usually receive it. A real service needs speech recognition that it controls.
 - **The signal can be missed.** The reserved question is the only sign that it worked, and there is no backup plan. Telling everyone about this feature could also make employers suspicious of the calls.
 - **The server's data needs more protection.** Accounts and work records are not encrypted. Unless you set `SUPPORT_KEY`, the support key is in the same data folder as the support data. Support data is not deleted on a schedule.
-- **It runs on one server.** Data is saved in JSON files and there are no automatic backups, so this suits a small pilot, not a large service.
+- **It is built for a small pilot.** Docker saves data in JSON files on one server, and Haazri does not make backups. With Postgres, changes are saved one at a time, which will be slow with many users. Check your database's backup options.
 - **Employers may refuse or retaliate.** Workers can keep every entry private, but the app cannot prevent this. Test it with a domestic workers' group before using it with real employers.
 - **The Hindi and Tamil have not been checked by fluent speakers.**
 

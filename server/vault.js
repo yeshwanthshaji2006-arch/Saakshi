@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { writeAtomic, readJson, StoreError } = require('./store');
+const { writeAtomic, readJson, DB_ROOT, StoreError } = require('./store');
 
 function loadOrCreate(file, create) {
   if (!fs.existsSync(file)) writeAtomic(file, create());
@@ -13,14 +13,23 @@ function loadOrCreate(file, create) {
 }
 
 function createVault(dir, env) {
+  // With a database there is no safe place here for keys, and saving them
+  // beside the data would defeat the encryption. So the host must supply them.
+  if (dir.startsWith(DB_ROOT)) {
+    const missing = ['SUPPORT_KEY', 'CERTIFICATE_KEY', 'COUNSELLOR_CODE'].filter((name) => !String(env[name] || '').trim());
+    if (missing.length) throw new Error(`These settings are needed with a database: ${missing.join(', ')}`);
+  }
   // With SUPPORT_KEY set, the encryption key is not kept beside the data.
   const supportKey = env.SUPPORT_KEY
     ? crypto.createHash('sha256').update(env.SUPPORT_KEY).digest()
     : Buffer.from(loadOrCreate(path.join(dir, 'support.key'), () => crypto.randomBytes(32).toString('hex')), 'hex');
 
-  const signingKey = crypto.createPrivateKey(loadOrCreate(path.join(dir, 'certificate.key'), () => (
-    crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' })
-  )));
+  // CERTIFICATE_KEY is an Ed25519 private key in PEM format, encoded as base64.
+  const signingKey = crypto.createPrivateKey(env.CERTIFICATE_KEY
+    ? Buffer.from(env.CERTIFICATE_KEY, 'base64').toString('utf8')
+    : loadOrCreate(path.join(dir, 'certificate.key'), () => (
+      crypto.generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' })
+    )));
   const publicKey = crypto.createPublicKey(signingKey);
 
   const deskCode = String(env.COUNSELLOR_CODE || '').trim()

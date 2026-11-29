@@ -13,7 +13,11 @@ import { voiceInput, pendingInvite, clearInvite } from './welcome.js';
 let drawing = 0;
 let selectedDay = null;
 let refreshApp = () => {};
-export const setRefresh = (fn) => { refreshApp = fn; };
+let expectCall = () => {};
+export const setRefresh = (fn, onExpect) => {
+  refreshApp = fn;
+  expectCall = onExpect;
+};
 
 const isWorker = () => state.user.role === 'worker';
 const pageTitle = (title, ...actions) => el('header', { class: 'page-title' }, el('h1', {}, title), el('div', { class: 'actions' }, actions));
@@ -54,6 +58,7 @@ export async function giveMissedCall(phone = false) {
   Voice.unlock();
   const { mode } = await api('call/missed', { device, phone });
   toast(t(mode === 'phone' ? 'phone_ringing' : 'calling_back'));
+  if (mode === 'app') expectCall();
 }
 
 export function startWorkerCall(entryId) {
