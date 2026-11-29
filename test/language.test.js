@@ -98,7 +98,7 @@ test('classify: yes, no, change and unclear', () => {
       'illa', 'sari illa', 'இல்லை', 'தப்பு', 'சரி இல்லை', 'சரியில்லை'],
     change: ['badlo', 'badalna hai', 'nahi, badalna hai', 'change', 'haan badalna hai', 'बदलो', 'बदलना है', 'maathu', 'மாற்று', 'மாற்ற வேண்டும்'],
     unclear: ['', 'hmm', 'kya', 'haan nahi', 'yes or no', 'galat nahi hai', 'no change', 'pata nahi', "I don't know",
-      'மாற்ற வேண்டாம்', 'steel ke dibbe'],
+      'மாற்ற வேண்டாம்', 'steel ke dibbe', 'haan lekin sirf ek ghanta', 'yes but only one hour'],
   };
   for (const [expected, list] of Object.entries(groups)) {
     for (const text of list) assert.equal(classifyReply(text), expected, `"${text}"`);

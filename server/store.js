@@ -117,7 +117,7 @@ function replay(events) {
     if (event.type === 'worker_corrected') {
       if (entry.reply) entry.history.push({ status: entry.status, ...entry.reply });
       Object.assign(entry, event.changes);
-      if (event.workerWords) entry.workerWords = event.workerWords;
+      entry.workerWords = [entry.workerWords, event.workerWords].filter(Boolean).join(' · ');
       entry.status = 'recorded'; // the employer must reply to the new version
       entry.reply = null;
     } else if (event.type === 'employer_confirmed') {

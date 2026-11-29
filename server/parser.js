@@ -214,7 +214,9 @@ function parse(text, { today = todayIST(), expect = null } = {}) {
   const quantities = readQuantities(tokens);
   const task = findTask(tokens);
   const hours = findHours(tokens, quantities, expect);
-  const type = findType(tokens, { task, hours });
+  let type = findType(tokens, { task, hours });
+  // When Haazri asks "work, leave, advance or salary?", one word is enough.
+  if (!type && expect === 'type' && findTerms(tokens, MONEY_WORDS).length) type = 'payment';
   const day = findDay(tokens, quantities, today);
   const isWork = type === 'work' || type === null;
   const wantsAmount = type === 'advance' || type === 'payment' || expect === 'amount';
@@ -224,7 +226,7 @@ function parse(text, { today = todayIST(), expect = null } = {}) {
     task: isWork ? task : null,
     hours: isWork ? hours : null,
     amount: wantsAmount ? findAmount(tokens, quantities, expect) : null,
-    paid: type === 'leave' || expect === 'paid' ? findPaid(tokens, expect) : null,
+    paid: type === 'work' || type === 'advance' ? null : findPaid(tokens, expect),
     date: day.said || expect === 'date' ? day.date : today,
     dateSaid: day.said,
   });
@@ -275,6 +277,9 @@ const UNCLEAR_PHRASES = compileTerms(['no change', 'no changes', 'dont change', 
   'தெரியாது', 'தெரியல', 'தெரியவில்லை', 'nahi suna', 'sunai nahi', 'सुनाई नहीं', 'नहीं सुना',
   'samajh nahi', 'समझ नहीं', 'puriyala', 'புரியல', 'புரியவில்லை']);
 
+// "Yes, but only one hour" is not agreement.
+const BUT = compileTerms(['but', 'lekin', 'magar', 'लेकिन', 'मगर', 'aanaal', 'aana', 'ஆனால்', 'ஆனா']);
+
 // Returns 'yes', 'no', 'change' or 'unclear'. Mixed signals are unclear.
 function classifyReply(text) {
   const tokens = normalise(text).split(' ').filter(Boolean);
@@ -287,7 +292,7 @@ function classifyReply(text) {
   if (no) return strongYes ? 'unclear' : 'no';
   const yes = strongYes || has(YES_WEAK);
   if (tokens.some((t) => ENGLISH_NOT.has(t))) return yes ? 'no' : 'unclear';
-  return yes ? 'yes' : 'unclear';
+  return yes && !has(BUT) ? 'yes' : 'unclear';
 }
 
 // Which detail does she want to change, when she names it without a new value?
