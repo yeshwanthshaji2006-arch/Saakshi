@@ -1,18 +1,41 @@
-# Saakshi · साक्षी · சாட்சி
+<div align="center">
 
-**Her work, witnessed. Her voice, heard.**
+# 🗣️ Saakshi · साक्षी · சாட்சி
 
-**No internet. No app. No cloud account for the worker. One phone call, even from a basic keypad mobile.**
+### Her work, witnessed. Her voice, heard.
 
-Saakshi is a voice work record for household workers in India: cooks, cleaners, nannies and caregivers.
-A worker says what she did, in Hindi, Tamil or English, on any phone or in the app. Saakshi reads it back, and she says yes or no. If she chooses, her employer confirms or disputes it by voice. **Silence never counts as yes.**
-Both people agree the pay and see the same balance. Every entry is chained with SHA-256, and the worker can share a signed certificate that anyone can check by QR code.
+**No internet. No app. No reading. One phone call, even from a basic keypad mobile. 📞**
 
-| | |
-| --- | --- |
-| **Live app** | https://saakshi-app.vercel.app (tap **Demo** to try it with made-up people) |
-| **Demo video** | https://www.youtube.com/watch?v=IVybXdK6xyM |
-| **Run locally** | `docker compose up --build`, then open http://localhost:3000. No keys needed |
+[![Live app](https://img.shields.io/badge/Live%20app-saakshi--app.vercel.app-F59E0B?style=for-the-badge&logo=vercel&logoColor=white)](https://saakshi-app.vercel.app)
+[![Demo video](https://img.shields.io/badge/Demo%20video-YouTube-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/watch?v=IVybXdK6xyM)
+
+![Docker](https://img.shields.io/badge/docker%20compose%20up-ready-2496ED?logo=docker&logoColor=white)
+![No keys needed](https://img.shields.io/badge/keys-not%20needed%20to%20start-2E7D32)
+![Node.js](https://img.shields.io/badge/Node.js-20.12+-339933?logo=nodedotjs&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-hash%20chain-4169E1?logo=postgresql&logoColor=white)
+![Twilio](https://img.shields.io/badge/Twilio-real%20calls-F22F46?logo=twilio&logoColor=white)
+![Languages](https://img.shields.io/badge/हिंदी%20·%20தமிழ்%20·%20English-voice-1E1D4F)
+
+</div>
+
+---
+
+> **Saakshi** (*witness*) is a voice work record for India's household workers: cooks, cleaners, nannies and caregivers.
+> A worker **says** what she did. Saakshi **reads it back**. Her employer **confirms by voice**, and **silence never counts as yes**.
+> Both see the same pay. Every entry is **SHA-256 chained**, and she can share a **signed certificate** anyone can check by QR.
+
+<div align="center">
+
+| 📞 One call | 🔁 Read-back | ✅ Employer says yes | 💰 Pay worked out | 🔒 Tamper-evident | 📜 QR certificate | 🤫 Hidden help |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+
+</div>
+
+## 📑 Contents
+
+[The problem](#-the-problem) · [The solution](#-the-solution-one-daily-call) · [Launch plan](#-launch-plan-dependencies-and-risks) · [How to run](#-how-to-run) · [Demo for judges](#-demo-walkthrough-for-judges) · [Architecture](#️-architecture) · [Environment variables](#️-environment-variables) · [Privacy](#-privacy-design) · [Real vs simulated](#-whats-real-vs-simulated) · [Next steps](#-next-steps)
+
+## 📸 Screenshots
 
 ![Monthly record: days worked, leave, advance and the amount due](docs/record.png)
 
@@ -22,14 +45,14 @@ Both people agree the pay and see the same balance. Every entry is chained with 
 
 *These screenshots use the made-up demo data.*
 
-## The problem
+## 😟 The problem
 
 - Worldwide, **66.5 million domestic workers (83.1%) are in informal employment** ([ILO, 2025](https://www.ilo.org/node/747726)). In one analysis of urban women domestic workers in India, **96% had no written contract** and **88.3% had no paid leave** ([ICRW annex](https://www.icrw.org/wp-content/uploads/2022/02/ICRW_annex_final.pdf)).
 - A worker like Sunita, a cook in Pune, works in two or three homes. She has **no proof** of the days she worked, her leave, her advances or the pay she is owed. A dispute is her word against the employer's.
 - Many workers have **a keypad phone**, little data and difficulty reading. Text-based apps do not work for first-time users with low literacy ([Microsoft Research](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/ToCHI2711_Medhi.pdf)).
 - If she is unsafe at work, she often has **no private way to ask for help**, because someone may be listening or checking her phone.
 
-## The solution: one daily call
+## 💡 The solution: one daily call
 
 | Step | What happens |
 | --- | --- |
@@ -45,7 +68,7 @@ Both people agree the pay and see the same balance. Every entry is chained with 
 
 **Who it is for:** domestic workers first; employers who want a fair record with no app; domestic workers' groups and NGOs who help settle disputes; new employers and landlords who want proof of work they can check.
 
-## Launch plan, dependencies and risks
+## 🚀 Launch plan, dependencies and risks
 
 | Area | Plan |
 | --- | --- |
@@ -56,11 +79,11 @@ Both people agree the pay and see the same balance. Every entry is chained with 
 | Private support | Practice only today. Build it with trained counsellors and worker groups, or remove it. |
 | Cost | Free for workers. Calls paid by employers, agencies, NGOs or CSR grants. |
 
-## How to run
+## 🐳 How to run
 
 You need Docker with Compose 2.24 or newer. **You do not need any keys or a `.env` file.**
 
-```
+```bash
 docker compose up --build
 ```
 
@@ -68,7 +91,7 @@ Open **http://localhost:3000**. This starts the app and its Postgres database, w
 
 Without Docker (Node.js 20.12 or newer): run `npm ci`, then `npm start`. This saves data as files, unless you set `DATABASE_URL`. Run the tests with `npm test`.
 
-## Demo walkthrough for judges
+## 🎬 Demo walkthrough for judges
 
 Tap **Demo** on any main screen. You get your own made-up people, so you cannot see or change anyone else's data. Loading the demo signs you out of any account you are using.
 
@@ -83,7 +106,8 @@ Tap **Demo** on any main screen. You get your own made-up people, so you cannot 
 
 To try live ringing on two devices, follow **Try it with two people** below. Set `DEMO_MODE=false` to remove the demo button and its routes.
 
-### Host it on Vercel (optional)
+<details>
+<summary><b>☁️ Host it on Vercel (optional)</b></summary>
 
 Vercel has no permanent disk, so Saakshi uses Postgres there too. On Vercel, `api/index.js` starts the app. `server/db.js` connects it to the database, as it does in Docker. Each action saves all its changes together, one action at a time across every server. Postgres also carries live messages between servers. Calls in progress and private support data are encrypted before they are saved.
 
@@ -100,7 +124,9 @@ Before publishing, connect a Postgres database, such as Neon, in the same region
 
 Live screens reconnect about every 5 minutes, because Vercel limits how long a request can run. No host can promise to be always online, and free plans have usage limits. Real phone calls work here too. They also need the Twilio settings below.
 
-## Try it with two people
+</details>
+
+## 👥 Try it with two people
 
 **Use Chrome, allow the microphone, and stay online.** Chrome's speech recognition uses an online service.
 
@@ -119,7 +145,8 @@ Live screens reconnect about every 5 minutes, because Vercel limits how long a r
 
 **Typing is the backup.** A text box appears after two failed tries, or straight away if voice is not available. You can also tap **Type instead**. The record shows whether an employer's reply was spoken, or typed or tapped.
 
-### If voice does not work
+<details>
+<summary><b>🎙️ If voice does not work</b></summary>
 
 Open **Voice check** (`/mic.html`). It uses the same voice code as a call. It shows the microphone in use, its live level, your words as they arrive, the time of each step, and a clear message if something goes wrong.
 
@@ -135,7 +162,10 @@ Open **Voice check** (`/mic.html`). It uses the same voice code as a call. It sh
 - **Pauses are fine.** Saakshi waits about 1.4 seconds after the last new word, or 1.2 seconds for a yes or no.
 - **If both windows are on one computer, use headphones.** Otherwise, one window may hear the other.
 
-### Turn on AI speech recognition (optional)
+</details>
+
+<details>
+<summary><b>🤖 Turn on AI speech recognition (optional)</b></summary>
 
 Sarvam AI is built for Indian languages. It may understand Hindi, Tamil and mixed speech better than Chrome, but it can still make mistakes. Saakshi still reads every entry back before saving it.
 
@@ -148,14 +178,20 @@ On computers, Chrome shows live words while you speak, then Sarvam AI gives the 
 
 If your device has no Hindi or Tamil voice, Saakshi shows its words on screen. You can install a voice in your device's language settings, or use Sarvam AI.
 
-### See that it really works
+</details>
+
+<details>
+<summary><b>🔍 See that it really works</b></summary>
 
 - **First page:** type or say any sentence. The live parser shows what it understood and how long it took. Saakshi does not save it.
 - **Voice check (`/mic.html`):** shows your words arriving live, with the time of each step.
 - **System check (`/check.html`):** runs 14 checks on the real code with two test people. They use a separate temporary folder that is deleted afterwards, so they never mix with real records. The answers are text, so this does not test a microphone.
 - **Full history:** open any entry to see each change, its time and the start of its SHA-256 hash.
 
-### Private support (practice only)
+</details>
+
+<details>
+<summary><b>🤫 Private support (practice only)</b></summary>
 
 > **No real help is sent, and no trained counsellor is watching. Do not let anyone at risk rely on this. In an emergency, call 112.**
 
@@ -164,7 +200,9 @@ If your device has no Hindi or Tamil voice, Saakshi shows its words on screen. Y
 3. Say *yes* to save a practice request. Saakshi then says, *"Alright, that will be remembered."* If the answer is no or unclear, it saves no request. The work call then carries on.
 4. Open `/desk.html` to see the request arrive live. Use `COUNSELLOR_CODE`, or the code Saakshi shows at startup. With Docker, run `docker compose logs saakshi`.
 
-## Architecture
+</details>
+
+## 🏗️ Architecture
 
 ```
    Worker's screen                                   Employer's screen
@@ -213,7 +251,7 @@ If your device has no Hindi or Tamil voice, Saakshi shows its words on screen. Y
 | `public/js/voice.js` | Listening and speaking. On computers, one microphone connection is shared by the recogniser and the level ring, and stays open for the whole call |
 | `public/js/` | The app, written in plain JavaScript with no build step |
 
-### How pay is worked out
+### 💰 How pay is worked out
 
 ```
 daily rate = monthly pay / agreed days
@@ -223,7 +261,7 @@ balance    = earned - confirmed advances - confirmed payments
 
 This is plain code, never AI. At the end of a month, it gives the same answer as taking off a day's pay for each absence. For example, ₹7,500 with all 26 days confirmed and a ₹1,000 advance leaves **₹6,500**, and one absence takes off ₹288. It also works partway through a month. No pay is shown until both people agree the terms, and later changes start the following month.
 
-### Rules for the record
+### 📏 Rules for the record
 
 - **Nothing is guessed.** Saakshi asks for anything missing. If a worker has only one home, it uses that home and still reads it back. It also says if the entry looks like a repeat.
 - **Entries start private.** The worker can be asked each time, or choose to always or never ask for confirmation, for each home. Employers cannot see private entries, or that they exist.
@@ -231,7 +269,7 @@ This is plain code, never AI. At the end of a month, it gives the same answer as
 - **Nothing is overwritten.** Corrections need a new reply. An employer can dispute an entry they confirmed earlier, and the first reply stays in the history.
 - **Past months are closed.** Workers can add or correct entries only in the current month. Employers can still reply to older entries. All dates use Indian time.
 
-## Research behind the design
+## 📚 Research behind the design
 
 | Finding | What Saakshi does |
 | --- | --- |
@@ -242,7 +280,7 @@ This is plain code, never AI. At the end of a month, it gives the same answer as
 
 These findings come from summaries of web search results. **Read the full sources before quoting them in a pitch.** They support the design choices, but they do not prove that Saakshi works. That needs testing with workers and employers.
 
-## Environment variables
+## ⚙️ Environment variables
 
 Every setting is optional. Copy `.env.example` to `.env` to change them, then restart Saakshi.
 
@@ -264,7 +302,8 @@ Every setting is optional. Copy `.env.example` to `.env` to change them, then re
 
 If AI understanding fails or takes more than 6 seconds, Saakshi uses its built-in rules. If Sarvam AI fails, it uses browser speech.
 
-### Real phone calls (optional)
+<details>
+<summary><b>📞 Real phone calls with Twilio (optional)</b></summary>
 
 Calls work on any phone, including a basic keypad phone with no internet. People speak, and can also press **1 for yes**, **2 for no** or **9 to hear the question again**. To answer "nine", say it. Without Twilio, calls happen in the app, as before.
 
@@ -292,7 +331,9 @@ The demo number is in the US, and many Indian prepaid SIMs cannot call it. **In 
 
 **There is no box to enter any phone number.** The site is public, so that would let strangers call other people and use your Twilio credit. Saakshi can call only listed Indian mobile numbers, with a short limit on repeat calls.
 
-## Privacy design
+</details>
+
+## 🔐 Privacy design
 
 **Accounts**
 - Saakshi saves only salted `scrypt` hashes of PINs. Five wrong tries lock an account for 15 minutes.
@@ -313,7 +354,7 @@ The demo number is in the US, and many Indian prepaid SIMs cannot call it. **In 
 - The app says "Tamper-proof" when the check passes. More exactly, the hash chain can detect edits, but cannot prevent them. Someone who controls the server could rebuild it or remove the newest records. To detect that, the latest hash must also be kept somewhere else.
 - Certificates are signed with Ed25519, last 90 days, and can be cancelled at any time. They leave out pay, hours, private entries and spoken words. A printed or saved copy cannot be recalled, but checking it will show that it is no longer available.
 
-### Known limitations
+### ⚠️ Known limitations
 
 - **Phone numbers are not verified.** Someone could sign up with another person's number. There is no way to reset a forgotten PIN.
 - **Saakshi cannot tell who is speaking.** Anyone using a signed-in device or answering a call could reply.
@@ -325,7 +366,7 @@ The demo number is in the US, and many Indian prepaid SIMs cannot call it. **In 
 - **Employers may refuse or retaliate.** Workers can keep every entry private, but the app cannot prevent this. Test it with a domestic workers' group before using it with real employers.
 - **The Hindi and Tamil have not been checked by fluent speakers.**
 
-## What's real vs simulated
+## 🧪 What's real vs simulated
 
 | Feature | Status |
 | --- | --- |
@@ -340,7 +381,7 @@ The demo number is in the US, and many Indian prepaid SIMs cannot call it. **In 
 
 **Saakshi is a prototype, not an emergency service. It does not replace 112, and it never contacts the police.**
 
-## Next steps
+## 🔭 Next steps
 
 1. Test with 5–10 workers and 5 employers through a domestic workers' group. Measure how many entries get a reply.
 2. Record at least 50 real spoken entries in different voices and noise levels, and report every error.
@@ -349,3 +390,13 @@ The demo number is in the US, and many Indian prepaid SIMs cannot call it. **In 
 5. Test live calls, and compare Indian phone providers.
 6. Add a weekly summary call so employers can reply to several entries at once, then add Marathi.
 7. Design private support with trained counsellors and worker groups, or remove it.
+
+---
+
+<div align="center">
+
+**Saakshi · साक्षी** — *Her work, witnessed. Her voice, heard.*
+
+[🌐 Live app](https://saakshi-app.vercel.app) · [▶️ Demo video](https://www.youtube.com/watch?v=IVybXdK6xyM)
+
+</div>
