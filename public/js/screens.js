@@ -114,9 +114,7 @@ async function workerHome() {
           }
         }) }, icon('phone'), el('span', {}, t(state.canPhone ? 'ring_phone' : 'missed_call'))),
         callStatus,
-        state.canPhone
-          ? button(t('call_in_app'), 'ghost', action(() => giveMissedCall()), 'mic')
-          : el('small', { lang: 'en' }, `Phone: ${state.status.providers.phone}`)),
+        state.canPhone && button(t('call_in_app'), 'ghost', action(() => giveMissedCall()), 'mic')),
       el('section', { class: 'panel' },
         el('h2', {}, t('today')),
         today.length
