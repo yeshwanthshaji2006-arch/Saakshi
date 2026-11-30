@@ -97,9 +97,6 @@ export function payChart(pay) {
   const row = (label, value, className) => el('div', {}, el('dt', {}, className && el('i', { class: `swatch ${className}` }), label), el('dd', {}, value));
 
   return el('div', { class: 'pay' },
-    el('div', { class: 'pay-hero' },
-      el('p', {}, t(balance < 0 ? 'pay_over' : 'pay_balance')),
-      el('strong', {}, rupees(Math.abs(balance)))),
     bar,
     el('dl', { class: 'figures' },
       row(t('pay_earned'), rupees(terms.earned)),

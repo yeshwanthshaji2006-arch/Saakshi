@@ -12,7 +12,8 @@ export const state = {
   homes: [],
   month: null, // this month in India, from the server
   canPhone: false,
-  status: { providers: { speech: 'Browser', understanding: 'Rules', phone: 'Simulated' }, supportOn: true },
+  demo: null,
+  status: { providers: { speech: 'Browser', understanding: 'Rules', phone: 'Simulated' }, supportOn: true, demoOn: false },
   view: 'home',
   recordHome: null,
   recordMonth: null,
@@ -41,6 +42,34 @@ export function savedLang() {
   } catch {
     return null;
   }
+}
+
+// ---- High contrast ----
+
+const root = document.documentElement;
+export const isHighContrast = () => root.dataset.contrast === 'high';
+export function setContrast(on) {
+  root.dataset.contrast = on ? 'high' : 'normal';
+  try { localStorage.setItem('saakshi-contrast', root.dataset.contrast); } catch { /* not remembered */ }
+}
+try { root.dataset.contrast = localStorage.getItem('saakshi-contrast') || 'normal'; } catch { /* use normal */ }
+
+// ---- Loading and error screens ----
+
+export const skeleton = () => el('div', { class: 'screen', 'aria-busy': 'true', 'aria-label': t('loading') },
+  el('div', { class: 'skeleton title' }), el('div', { class: 'skeleton tall' }),
+  el('div', { class: 'skeleton row-block' }), el('div', { class: 'skeleton row-block' }));
+
+export function errorScreen(message, retry) {
+  return el('div', { class: 'screen' }, el('div', { class: 'empty error-state', role: 'alert' }, icon('alert'),
+    el('h2', {}, t('could_not_load')), el('p', {}, message), button(t('try_again'), 'primary', retry)));
+}
+
+// What each service is using now, and which ones have no key.
+export function serviceList() {
+  const fallback = { Browser: true, Rules: true };
+  return Object.entries(state.status.providers).map(([key, value]) => el('li', { class: fallback[value] || /^Simulated/.test(value) ? '' : 'on' },
+    el('i', {}), el('span', {}, el('strong', {}, `${t(`service_${key}`)}: ${value}`), fallback[value] && el('small', { lang: 'en' }, 'key not set, using fallback'))));
 }
 
 // ---- Building the page. Text is always added as text, never as HTML ----
@@ -109,8 +138,8 @@ export async function api(url, body) {
 }
 
 export async function loadMe() {
-  const { user, homes, month, canPhone } = await api('me');
-  Object.assign(state, { user, homes, month, canPhone });
+  const { user, homes, month, canPhone, demo } = await api('me');
+  Object.assign(state, { user, homes, month, canPhone, demo });
   if (!homes.some((h) => h.id === state.recordHome)) state.recordHome = homes[0]?.id || null;
 }
 

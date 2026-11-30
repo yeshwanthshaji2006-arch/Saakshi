@@ -1,5 +1,5 @@
 'use strict';
-// Runs Haazri on Vercel, with Postgres instead of files. Docker does not use this.
+// Runs Saakshi on Vercel, with Postgres instead of files. Docker does not use this.
 
 const { attachDatabasePool, waitUntil } = require('@vercel/functions');
 const { createApp } = require('../server/index');

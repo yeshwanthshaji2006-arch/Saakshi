@@ -1,6 +1,6 @@
-# Haazri
+# Saakshi
 
-Haazri (हाज़िरी) is a voice work record for household workers in India.
+Saakshi (साक्षी) is a voice work record for household workers in India.
 A worker says what they did, and chooses whether to ask their employer to confirm it. If they ask, the employer's screen rings and the reply comes back live.
 Both people agree the pay by voice, see the same balance, and get nothing made up: the app starts with no people and no records.
 
@@ -8,7 +8,7 @@ Both people agree the pay by voice, see the same balance, and get nothing made u
 
 | Listening to the worker | Ringing the employer | Every detail confirmed |
 | --- | --- | --- |
-| ![A call asking how many hours](docs/call.png) | ![The employer's screen ringing](docs/ring.png) | ![Haazri reading an entry back](docs/readback.png) |
+| ![A call asking how many hours](docs/call.png) | ![The employer's screen ringing](docs/ring.png) | ![Saakshi reading an entry back](docs/readback.png) |
 
 *These screenshots are from an automated test using made-up names.*
 
@@ -26,7 +26,7 @@ Without Docker (Node.js 20.12 or newer): `npm ci`, then `npm start`. This also r
 
 ### Host it on Vercel (optional)
 
-Vercel has no permanent disk, so there Haazri uses Postgres instead of files. Docker does not use any of this. `api/index.js` starts the app, and `server/db.js` connects it to the database. Each action saves all its changes together, one action at a time across every server. Postgres also carries live messages between servers. Calls in progress and private support data are encrypted before they are saved.
+Vercel has no permanent disk, so there Saakshi uses Postgres instead of files. Docker does not use any of this. `api/index.js` starts the app, and `server/db.js` connects it to the database. Each action saves all its changes together, one action at a time across every server. Postgres also carries live messages between servers. Calls in progress and private support data are encrypted before they are saved.
 
 Before publishing, connect a Postgres database, such as Neon, in the same region (`sin1`, Singapore). Then add these settings to Vercel:
 
@@ -50,12 +50,12 @@ Live screens reconnect about every 5 minutes, because Vercel limits how long a r
 **On two phones:** use a public `https` address and set it as `PUBLIC_BASE_URL`. Phones block the microphone on `http` addresses such as `http://192.168.1.5:3000`, so you could only type there.
 
 1. **Worker:** choose a language, then **Get started** and **Worker**. Enter a name, phone number and 6-digit PIN.
-2. **Worker:** tap **Add a home**. Use the mic to say the name you call it, such as "Joshi ji". Haazri then shows an invite link, code and QR code.
+2. **Worker:** tap **Add a home**. Use the mic to say the name you call it, such as "Joshi ji". Saakshi then shows an invite link, code and QR code.
 3. **Employer:** open the invite link in the other window, create an account and tap **Join**.
 4. **Worker:** go to **Homes**, then **Agree terms**. Enter the monthly pay, agreed days and paid leave days. **Employer:** tap **Listen and answer**, then say *haan*.
-5. **Worker:** go to **Call** and tap **Missed call**. Answer when it rings, and say *"खाना बनाया, डेढ़ घंटा"*. Say *haan* when Haazri reads it back, then *haan* again to ask the employer.
-6. **Employer:** the screen rings. Tap **Answer**, listen, and say *haan*. If you say *nahi*, Haazri asks what is wrong.
-7. **Worker:** Haazri reads out the reply straight away. Go to **Record** to see the pay, calendar and full history. With pay of ₹7,800 for 26 days, one confirmed day adds ₹300.
+5. **Worker:** go to **Call** and tap **Missed call**. Answer when it rings, and say *"खाना बनाया, डेढ़ घंटा"*. Say *haan* when Saakshi reads it back, then *haan* again to ask the employer.
+6. **Employer:** the screen rings. Tap **Answer**, listen, and say *haan*. If you say *nahi*, Saakshi asks what is wrong.
+7. **Worker:** Saakshi reads out the reply straight away. Go to **Record** to see the pay, calendar and full history. With pay of ₹7,800 for 26 days, one confirmed day adds ₹300.
 8. **Worker:** tap **Make a certificate**, check what will be shown, and say *haan*. Open the certificate and follow its QR code to the check page. You can cancel it under **Me**.
 
 **Typing is the backup.** A text box appears after two failed tries, or straight away if voice is not available. You can also tap **Type instead**. The record shows whether an employer's reply was spoken, or typed or tapped.
@@ -71,27 +71,27 @@ Open **Voice check** (`/mic.html`). It uses the same voice code as a call. It sh
 | The speech service could not be reached | Check your internet, VPN or firewall. Chrome's speech recognition works online |
 | Voice does not work in this browser | Use Google Chrome, not the browser inside VS Code |
 
-- **If the bar moves but no words appear:** tap **Hear my mic**. If your voice sounds quiet or broken, try another microphone. If it sounds clear, check that you are speaking the chosen language. If that does not help, turn on AI recognition. Haazri also tries Chrome's normal microphone connection by itself after about 4 seconds.
-- **Wait for "Speak now".** Haazri does not listen while it is talking. To speak sooner, tap the mic.
-- **Pauses are fine.** Haazri waits about 1.4 seconds after the last new word, or 1.2 seconds for a yes or no.
+- **If the bar moves but no words appear:** tap **Hear my mic**. If your voice sounds quiet or broken, try another microphone. If it sounds clear, check that you are speaking the chosen language. If that does not help, turn on AI recognition. Saakshi also tries Chrome's normal microphone connection by itself after about 4 seconds.
+- **Wait for "Speak now".** Saakshi does not listen while it is talking. To speak sooner, tap the mic.
+- **Pauses are fine.** Saakshi waits about 1.4 seconds after the last new word, or 1.2 seconds for a yes or no.
 - **If both windows are on one computer, use headphones.** Otherwise, one window may hear the other.
 
 ### Turn on AI speech recognition (optional)
 
-Sarvam AI is built for Indian languages. It may understand Hindi, Tamil and mixed speech better than Chrome, but it can still make mistakes. Haazri still reads every entry back before saving it.
+Sarvam AI is built for Indian languages. It may understand Hindi, Tamil and mixed speech better than Chrome, but it can still make mistakes. Saakshi still reads every entry back before saving it.
 
 1. Create an API key at [dashboard.sarvam.ai](https://dashboard.sarvam.ai). Check your credits and the [current prices](https://www.sarvam.ai/api-pricing). Recognising and speaking both use credits.
 2. If you do not have a `.env` file, copy `.env.example` to `.env`. Then add your key after `SARVAM_API_KEY=`, with no spaces or quotes. Never share or commit this file.
-3. Restart Haazri: `npm start`, or `docker compose up -d --force-recreate` with Docker.
+3. Restart Saakshi: `npm start`, or `docker compose up -d --force-recreate` with Docker.
 4. Sign in, then open **Me** and **Voice check**. **Words are recognised by** should say **Sarvam AI**. Tap **Start speaking** to test it.
 
-On computers, Chrome shows live words while you speak, then Sarvam AI gives the final words. On phones, words appear after you stop. If Sarvam AI fails, Haazri uses Chrome's words if it has them, or asks the person to repeat. After two failures in a row, it uses only Chrome until the page is reloaded. Haazri also uses Sarvam AI to speak, including in Tamil.
+On computers, Chrome shows live words while you speak, then Sarvam AI gives the final words. On phones, words appear after you stop. If Sarvam AI fails, Saakshi uses Chrome's words if it has them, or asks the person to repeat. After two failures in a row, it uses only Chrome until the page is reloaded. Saakshi also uses Sarvam AI to speak, including in Tamil.
 
-If your device has no Hindi or Tamil voice, Haazri shows its words on screen. You can install a voice in your device's language settings, or use Sarvam AI.
+If your device has no Hindi or Tamil voice, Saakshi shows its words on screen. You can install a voice in your device's language settings, or use Sarvam AI.
 
 ### See that it really works
 
-- **First page:** type or say any sentence. The live parser shows what it understood and how long it took. Haazri does not save it.
+- **First page:** type or say any sentence. The live parser shows what it understood and how long it took. Saakshi does not save it.
 - **Voice check (`/mic.html`):** shows your words arriving live, with the time of each step.
 - **System check (`/check.html`):** runs 14 checks on the real code with two test people. They use a separate temporary folder that is deleted afterwards, so they never mix with real records. The answers are text, so this does not test a microphone.
 - **Full history:** open any entry to see each change, its time and the start of its SHA-256 hash.
@@ -101,9 +101,9 @@ If your device has no Hindi or Tamil voice, Haazri shows its words on screen. Yo
 > **No real help is sent, and no trained counsellor is watching. Do not let anyone at risk rely on this. In an emergency, call 112.**
 
 1. **Worker:** go to **Me**, **Private support**, then **Open settings**. Choose a sentence, callback number and safe time. This is off until you set it up, and every change needs the PIN.
-2. Say the sentence during a work call, such as *"I will clean the steel boxes tomorrow"*. Haazri asks, *"Same time tomorrow as well?"*
-3. Say *yes* to save a practice request. Haazri then says, *"Alright, that will be remembered."* If the answer is no or unclear, it saves no request. The work call then carries on.
-4. Open `/desk.html` to see the request arrive live. Use `COUNSELLOR_CODE`, or the code Haazri shows at startup. With Docker, run `docker compose logs haazri`.
+2. Say the sentence during a work call, such as *"I will clean the steel boxes tomorrow"*. Saakshi asks, *"Same time tomorrow as well?"*
+3. Say *yes* to save a practice request. Saakshi then says, *"Alright, that will be remembered."* If the answer is no or unclear, it saves no request. The work call then carries on.
+4. Open `/desk.html` to see the request arrive live. Use `COUNSELLOR_CODE`, or the code Saakshi shows at startup. With Docker, run `docker compose logs saakshi`.
 
 ## How it works
 
@@ -146,7 +146,7 @@ If your device has no Hindi or Tamil voice, Haazri shows its words on screen. Yo
 | `server/safety.js` | Finds the worker's own sentence with fixed text matching |
 | `server/live.js` | Sends live updates using Server-Sent Events |
 | `server/db.js`, `api/index.js`, `vercel.json` | Postgres storage and live messages, for Vercel only |
-| `server/i18n.js` | Almost every line Haazri speaks. The private support lines are in `safety.js` |
+| `server/i18n.js` | Almost every line Saakshi speaks. The private support lines are in `safety.js` |
 | `server/phone.js` | Real phone calls: worker, employer, missed calls and check-ins |
 | `server/providers.js` | Optional AI, Sarvam AI and Twilio services |
 | `public/js/voice.js` | Listening and speaking. On computers, one microphone connection is shared by the recogniser and the level ring, and stays open for the whole call |
@@ -164,7 +164,7 @@ This is plain code, never AI. At the end of a month, it gives the same answer as
 
 ### Rules for the record
 
-- **Nothing is guessed.** Haazri asks for anything missing. If a worker has only one home, it uses that home and still reads it back. It also says if the entry looks like a repeat.
+- **Nothing is guessed.** Saakshi asks for anything missing. If a worker has only one home, it uses that home and still reads it back. It also says if the entry looks like a repeat.
 - **Entries start private.** The worker can be asked each time, or choose to always or never ask for confirmation, for each home. Employers cannot see private entries, or that they exist.
 - **Silence is never a yes.** Neither is "yes, but…".
 - **Nothing is overwritten.** Corrections need a new reply. An employer can dispute an entry they confirmed earlier, and the first reply stays in the history.
@@ -172,85 +172,85 @@ This is plain code, never AI. At the end of a month, it gives the same answer as
 
 ## Research behind the design
 
-| Finding | What Haazri does |
+| Finding | What Saakshi does |
 | --- | --- |
 | Worldwide, 66.5 million domestic workers (83.1%) are in informal employment ([ILO, 2025](https://www.ilo.org/node/747726)) | Helps workers build their own record |
 | In one analysis of urban women domestic workers, 96% had no written contract and 88.3% had no paid leave ([ICRW annex](https://www.icrw.org/wp-content/uploads/2022/02/ICRW_annex_final.pdf)) | Both people agree pay and paid leave by voice |
 | In a study with more than 70 people in India, first-time users with low literacy could not use text-based screens. It recommends pictures, spoken prompts, local languages and simple navigation ([Microsoft Research](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/ToCHI2711_Medhi.pdf)) | Asks one spoken question per screen, with icons, number keys and large buttons |
 | Guidance for apps used by survivors says settings should protect privacy by default ([Safety Net](https://www.techsafety.org/considerations-app-developers)). It also warns that someone may be checking their device ([Safety Net](https://techsafety.org/blog/2017/8/30/so-you-wanna-build-an-app-safety-first)) | Entries start private. Support settings look the same whether it is on or off, and need the PIN to change |
 
-These findings come from summaries of web search results. **Read the full sources before quoting them in a pitch.** They support the design choices, but they do not prove that Haazri works. That needs testing with workers and employers.
+These findings come from summaries of web search results. **Read the full sources before quoting them in a pitch.** They support the design choices, but they do not prove that Saakshi works. That needs testing with workers and employers.
 
 ## Settings
 
-Every setting is optional. Copy `.env.example` to `.env` to change them, then restart Haazri.
+Every setting is optional. Copy `.env.example` to `.env` to change them, then restart Saakshi.
 
 | Variable | What it does |
 | --- | --- |
 | `PUBLIC_BASE_URL` | Your public `https` address. Used in invites and QR codes, and needed for Twilio. |
 | `SUPPORT_SIGNAL` | `practice` by default. `off` turns off the private support signal, its settings and the counsellor desk. |
-| `COUNSELLOR_CODE` | The counsellor desk's access code. If empty, Haazri makes one and shows it at startup. |
+| `COUNSELLOR_CODE` | The counsellor desk's access code. If empty, Saakshi makes one and shows it at startup. |
 | `SUPPORT_KEY` | Encrypts private support data. Setting it here keeps the key out of the data folder. If you change or lose it, data already saved cannot be opened. |
 | `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` | Turn on AI understanding. Only the key is needed. The other two default to `https://api.openai.com/v1` and `gpt-4o-mini`. |
 | `SARVAM_API_KEY` | Turns on Sarvam AI speech for signed-in users: `saaras:v4` for listening and `bulbul:v4-flash` for speaking. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` | Turn on real phone calls. All three are needed, along with `PUBLIC_BASE_URL` and at least one of the numbers below. |
-| `DEMO_WORKER_PHONE`, `DEMO_EMPLOYER_PHONE`, `TWILIO_ALLOWED_NUMBERS` | The only numbers Haazri may call, such as `+919800000000`. Separate numbers with commas in the last one. Only add people who agreed to be called. |
+| `DEMO_WORKER_PHONE`, `DEMO_EMPLOYER_PHONE`, `TWILIO_ALLOWED_NUMBERS` | The only numbers Saakshi may call, such as `+919800000000`. Separate numbers with commas in the last one. Only add people who agreed to be called. |
 | `TASKS_SECRET` | Protects the two-day check-in route. Use a random value with at least 16 characters. |
 | `PORT`, `DATA_DIR` | The port and data folder when running without Docker. The defaults are 3000 and `data/`. |
 
-If AI understanding fails or takes more than 6 seconds, Haazri uses its built-in rules. If Sarvam AI fails, it uses browser speech.
+If AI understanding fails or takes more than 6 seconds, Saakshi uses its built-in rules. If Sarvam AI fails, it uses browser speech.
 
 ### Real phone calls (optional)
 
 Calls work on any phone, including a basic keypad phone with no internet. People speak, and can also press **1 for yes** or **2 for no**. Without Twilio, calls happen in the app, as before.
 
-1. Set all the Twilio values, `PUBLIC_BASE_URL`, and at least one phone number that Haazri may call. Then restart or redeploy Haazri. The app should show **Phone: Twilio (real calls)**.
+1. Set all the Twilio values, `PUBLIC_BASE_URL`, and at least one phone number that Saakshi may call. Then restart or redeploy Saakshi. The app should show **Phone: Twilio (real calls)**.
 2. In Twilio, turn on calls to India under Voice geographic permissions. Trial accounts can call only verified numbers, play a Twilio message first, and may ask the person to press a key.
-3. Each phone number needs its own Haazri account. One number can have both a worker account and an employer account. Keypad phones cannot create an account, so set it up in the app first. Numbers in `DEMO_WORKER_PHONE` and `DEMO_EMPLOYER_PHONE` can be called straight away. Other listed people must first turn on **Haazri may also call my phone** under **Me**.
-4. The worker taps **Call my phone now**. After they share an entry and the call ends, Haazri calls the employer. So one phone can play both parts. If the worker used the app instead, the employer is called straight away.
+3. Each phone number needs its own Saakshi account. One number can have both a worker account and an employer account. Keypad phones cannot create an account, so set it up in the app first. Numbers in `DEMO_WORKER_PHONE` and `DEMO_EMPLOYER_PHONE` can be called straight away. Other listed people must first turn on **Saakshi may also call my phone** under **Me**.
+4. The worker taps **Call my phone now**. After they share an entry and the call ends, Saakshi calls the employer. So one phone can play both parts. If the worker used the app instead, the employer is called straight away.
 
-- **Entries start private.** Haazri calls the employer only if the worker also says yes to sharing, or chose to always share.
-- **Silence is never a yes.** Haazri asks once more, then ends the call. If the employer does not answer, the entry keeps waiting. The worker can open it later and tap **Phone … to confirm**.
-- **The same code handles every call.** Haazri checks for the private sentence first, then understands the work and reads it back.
+- **Entries start private.** Saakshi calls the employer only if the worker also says yes to sharing, or chose to always share.
+- **Silence is never a yes.** Saakshi asks once more, then ends the call. If the employer does not answer, the entry keeps waiting. The worker can open it later and tap **Phone … to confirm**.
+- **The same code handles every call.** Saakshi checks for the private sentence first, then understands the work and reads it back.
 - **Repeated messages are safe.** Each call is tied to Twilio's `CallSid`, and its steps are numbered. With a database, call progress is saved and encrypted, so any server can continue the call. Every `/twilio/*` request must have a valid Twilio signature.
 - **Call logs show only who was called (worker or employer) and the result.** They never include names, numbers or words.
 
-**Missed calls:** in Twilio, set your number's incoming voice webhook to `https://your-address/twilio/voice/incoming` with HTTP POST. Haazri declines the call, then calls the worker's saved number after about 3 seconds. The demo number is in the US, and many Indian prepaid SIMs cannot call it. **In production, the worker would give a missed call to an Indian toll-free or missed-call number, such as one from Exotel or Knowlarity after KYC. In this demo, Haazri calls the worker directly.**
+**Missed calls:** in Twilio, set your number's incoming voice webhook to `https://your-address/twilio/voice/incoming` with HTTP POST. Saakshi declines the call, then calls the worker's saved number after about 3 seconds. The demo number is in the US, and many Indian prepaid SIMs cannot call it. **In production, the worker would give a missed call to an Indian toll-free or missed-call number, such as one from Exotel or Knowlarity after KYC. In this demo, Saakshi calls the worker directly.**
 
-**Check-in after two days:** if there have been no new or changed records for two days, Haazri can make an ordinary call to ask whether there is anything to record. Use a scheduler to send `POST /tasks/silence-check` about every 15 minutes, with `Authorization: Bearer <TASKS_SECRET>`. **Haazri does not set up this scheduler.** The worker is called at most once a day, within 30 minutes of their own safe time or 6 pm. It can call any worker who accepts calls, so getting one does not show who uses private support. Only the worker's own sentence, followed by "yes", can make a practice request. An unanswered call means nothing. To try it without waiting two days, the worker can go to **Me** and tap **Try that call now**.
+**Check-in after two days:** if there have been no new or changed records for two days, Saakshi can make an ordinary call to ask whether there is anything to record. Use a scheduler to send `POST /tasks/silence-check` about every 15 minutes, with `Authorization: Bearer <TASKS_SECRET>`. **Saakshi does not set up this scheduler.** The worker is called at most once a day, within 30 minutes of their own safe time or 6 pm. It can call any worker who accepts calls, so getting one does not show who uses private support. Only the worker's own sentence, followed by "yes", can make a practice request. An unanswered call means nothing. To try it without waiting two days, the worker can go to **Me** and tap **Try that call now**.
 
-**There is no box to enter any phone number.** The site is public, so that would let strangers call other people and use your Twilio credit. Haazri can call only listed Indian mobile numbers, with a short limit on repeat calls.
+**There is no box to enter any phone number.** The site is public, so that would let strangers call other people and use your Twilio credit. Saakshi can call only listed Indian mobile numbers, with a short limit on repeat calls.
 
 ## Privacy and security
 
 **Accounts**
-- Haazri saves only salted `scrypt` hashes of PINs. Five wrong tries lock an account for 15 minutes.
-- Sign-in uses `HttpOnly`, `SameSite=Strict` cookies. Haazri saves only a hash of each sign-in key. Over `https`, the cookies are also marked `Secure`.
-- Invites work once and last 7 days. Haazri saves only a hash of each code. The code comes after `#` in the link, so opening the link does not put the code in web server logs.
+- Saakshi saves only salted `scrypt` hashes of PINs. Five wrong tries lock an account for 15 minutes.
+- Sign-in uses `HttpOnly`, `SameSite=Strict` cookies. Saakshi saves only a hash of each sign-in key. Over `https`, the cookies are also marked `Secure`.
+- Invites work once and last 7 days. Saakshi saves only a hash of each code. The code comes after `#` in the link, so opening the link does not put the code in web server logs.
 - Each person can open only their own homes and records. Removing a link ends the employer's access straight away.
-- Names and phone numbers are kept apart from the hash chain. Spoken words, replies and reasons are in the chain, and may include names. Deleting a worker's account deletes their whole record. Copies and backups made outside Haazri are not deleted. If an employer deletes their account, their past replies stay in the worker's record.
+- Names and phone numbers are kept apart from the hash chain. Spoken words, replies and reasons are in the chain, and may include names. Deleting a worker's account deletes their whole record. Copies and backups made outside Saakshi are not deleted. If an employer deletes their account, their past replies stay in the worker's record.
 
 **Private support**
-- If a worker has set a sentence, Haazri checks for it on every turn before understanding the work. It needs at least 85% text similarity. It does not use AI or emotion detection.
-- If Haazri finds the sentence, it removes it before using AI or saving the entry. It does not save the worker's exact words for the rest of that call. A close match keeps the words private too, but does not start the signal.
+- If a worker has set a sentence, Saakshi checks for it on every turn before understanding the work. It needs at least 85% text similarity. It does not use AI or emotion detection.
+- If Saakshi finds the sentence, it removes it before using AI or saving the entry. It does not save the worker's exact words for the rest of that call. A close match keeps the words private too, but does not start the signal.
 - Settings and requests are encrypted and kept in a separate file. The desk shows only a callback number, the times and a status. Data downloads leave all of this out.
-- The closing line is different from the normal "saved" message. Haazri does not say it if the request could not be saved.
-- If Haazri cannot open the support file, work calls still run. It does not save the worker's exact words or send them to AI, because it can no longer find and remove their sentence.
+- The closing line is different from the normal "saved" message. Saakshi does not say it if the request could not be saved.
+- If Saakshi cannot open the support file, work calls still run. It does not save the worker's exact words or send them to AI, because it can no longer find and remove their sentence.
 
 **Records and certificates**
-- Haazri does not save any call audio. It usually saves the words of work entries and replies.
+- Saakshi does not save any call audio. It usually saves the words of work entries and replies.
 - The hash chain can detect edits, but cannot prevent them. Someone who controls the server could rebuild it or remove the newest records. To detect that, the latest hash must also be kept somewhere else.
 - Certificates are signed with Ed25519, last 90 days, and can be cancelled at any time. They leave out pay, hours, private entries and spoken words. A printed or saved copy cannot be recalled, but checking it will show that it is no longer available.
 
 ### Limits to fix before real use
 
 - **Phone numbers are not verified.** Someone could sign up with another person's number. There is no way to reset a forgotten PIN.
-- **Haazri cannot tell who is speaking.** Anyone using a signed-in device or answering a call could reply.
+- **Saakshi cannot tell who is speaking.** Anyone using a signed-in device or answering a call could reply.
 - **Phones need `https`.** Without it, the microphone is blocked and passwords are not protected on the network.
-- **Speech services hear the whole call, including the private sentence.** Chrome, Sarvam AI or Twilio receives the speech before Haazri can check it, and may keep its own logs. With Sarvam AI on a computer, both Chrome and Sarvam AI usually receive it. A real service needs speech recognition that it controls.
+- **Speech services hear the whole call, including the private sentence.** Chrome, Sarvam AI or Twilio receives the speech before Saakshi can check it, and may keep its own logs. With Sarvam AI on a computer, both Chrome and Sarvam AI usually receive it. A real service needs speech recognition that it controls.
 - **The signal can be missed.** The reserved question is the only sign that it worked, and there is no backup plan. Telling everyone about this feature could also make employers suspicious of the calls.
 - **The server's data needs more protection.** Accounts and work records are not encrypted. Unless you set `SUPPORT_KEY`, the support key is in the same data folder as the support data. Support data is not deleted on a schedule.
-- **It is built for a small pilot.** Docker saves data in JSON files on one server, and Haazri does not make backups. With Postgres, changes are saved one at a time, which will be slow with many users. Check your database's backup options.
+- **It is built for a small pilot.** Docker saves data in JSON files on one server, and Saakshi does not make backups. With Postgres, changes are saved one at a time, which will be slow with many users. Check your database's backup options.
 - **Employers may refuse or retaliate.** Workers can keep every entry private, but the app cannot prevent this. Test it with a domestic workers' group before using it with real employers.
 - **The Hindi and Tamil have not been checked by fluent speakers.**
 
@@ -266,7 +266,7 @@ Calls work on any phone, including a basic keypad phone with no internet. People
 | AI understanding and Sarvam AI | Built and off unless set up. Both were tested with stand-ins, never with live accounts |
 | Private support | Practice only. No real help is sent |
 
-**Haazri is a prototype, not an emergency service. It does not replace 112, and it never contacts the police.**
+**Saakshi is a prototype, not an emergency service. It does not replace 112, and it never contacts the police.**
 
 ## Next steps
 

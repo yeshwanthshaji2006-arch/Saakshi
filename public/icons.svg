@@ -28,4 +28,5 @@
   <symbol id="certificate" viewBox="0 0 24 24"><path d="M5 3h14v13H5zM8.500 7h7M8.500 10.500h4M12 16v5.500l-2-1.500-2 1.500V16"/></symbol>
   <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12M7 10.500l5 5 5-5M4 20.500h16"/></symbol>
   <symbol id="exit" viewBox="0 0 24 24"><path d="M14 4H5v16h9M10 12h11M17.500 8.500 21 12l-3.500 3.500"/></symbol>
+  <symbol id="contrast" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M12 8h7M12 12h9M12 16h7"/></symbol>
 </svg>

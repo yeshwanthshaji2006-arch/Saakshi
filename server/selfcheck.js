@@ -15,7 +15,7 @@ const WORK = 'I cooked for one and a half hours today';
 const QUESTION = SAFETY_LINES.en.question;
 
 async function runSystemCheck() {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'haazri-check-'));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'saakshi-check-'));
   const results = [];
   const started = Date.now();
   try {
@@ -29,7 +29,7 @@ async function runSystemCheck() {
     const view = (user) => app.record(user, home.id, month, 'en');
     const entry = (id) => app.ledgerFor(worker.id).get(id);
 
-    // Plays a worker's call, and gives back every line Haazri spoke.
+    // Plays a worker's call, and gives back every line Saakshi spoke.
     async function call(...answers) {
       let result = app.workerCalls.start(worker.id, { lang: 'en' });
       const spoken = result.lines.map((l) => l.text);
@@ -55,7 +55,7 @@ async function runSystemCheck() {
     }
     const refused = (fn) => { try { fn(); return false; } catch { return true; } };
 
-    await check('Missing details', 'Haazri asks for the missing hours, and never fills them in.', async () => {
+    await check('Missing details', 'Saakshi asks for the missing hours, and never fills them in.', async () => {
       const { spoken, id } = await call('I cooked today', 'two hours', 'yes');
       return spoken[1] === 'How many hours?' && entry(id).hours === 2;
     });

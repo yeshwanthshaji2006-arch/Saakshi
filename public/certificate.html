@@ -4,16 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Haazri work certificate</title>
-  <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css">
-  <script type="module" src="js/document.js"></script>
+  <title>Saakshi work certificate</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/js/document.js"></script>
 </head>
 <body class="document" data-page="certificate">
-  <main class="paper">
-    <header class="paper-head"><img src="icon.svg" alt="" width="60" height="60"><div><h1>Work certificate</h1><p>Haazri: a voice work record</p></div></header>
+  <main class="paper official">
+    <header class="paper-head"><img src="/icon.svg" alt="" width="60" height="60"><div><h1>Work certificate</h1><p>Saakshi: a voice work record</p></div></header>
+    <p id="demo-mark" class="demo-mark" hidden>Demo data. Not a real person.</p>
     <p id="message" role="status">Loading…</p>
     <div id="content" class="paper-body" hidden>
+      <p class="statement">This certifies the recorded work of <strong id="worker-name"></strong> for <strong id="employer-name"></strong> in <strong id="month-name"></strong>.</p>
+      <div class="big-number"><strong id="days"></strong><span>work days confirmed by both<em id="voice"></em></span></div>
       <dl id="details" class="figures"></dl>
       <section class="paper-check">
         <img id="qr" alt="QR code that opens the page to check this certificate" width="168" height="168">
@@ -26,6 +29,6 @@
       <button id="print" class="btn primary wide no-print" type="button">Download PDF</button>
     </div>
   </main>
-  <footer class="banner">Prototype. Not an emergency service. Does not replace 112.</footer>
+  <footer class="banner">Prototype · Not an emergency service · Does not replace 112</footer>
 </body>
 </html>

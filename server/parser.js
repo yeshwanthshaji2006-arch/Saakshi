@@ -1,7 +1,7 @@
 'use strict';
 // Understands Hindi, Tamil, English and mixed speech with fixed rules.
 // No key, no network. The main rule: if something is unclear, leave it
-// empty so Haazri asks. Never guess.
+// empty so Saakshi asks. Never guess.
 
 const { normalise, compileTerms, findTerms } = require('./text');
 const { findNumbers } = require('./numbers');
@@ -157,7 +157,7 @@ function findAmount(tokens, quantities, expect) {
 }
 
 // Returns { said, date }. `said` is true when she named a day, even if it was
-// unclear or in the future. In that case date is null and Haazri asks.
+// unclear or in the future. In that case date is null and Saakshi asks.
 function findDay(tokens, quantities, today) {
   const numbered = quantities.filter((q) => q.kind === 'date').map((q) => q.value);
   if (numbered.length) {
@@ -210,14 +210,14 @@ function finish(result) {
 }
 
 // `homes` is this worker's own list: [{ id, names }].
-// `expect` is the one detail Haazri just asked for, so "do" can mean 2 hours.
+// `expect` is the one detail Saakshi just asked for, so "do" can mean 2 hours.
 function parse(text, { today = todayIST(), expect = null, homes = [] } = {}) {
   const tokens = prepare(text);
   const quantities = readQuantities(tokens);
   const task = findTask(tokens);
   const hours = findHours(tokens, quantities, expect);
   let type = findType(tokens, { task, hours });
-  // When Haazri asks "work, leave, advance or salary?", one word is enough.
+  // When Saakshi asks "work, leave, advance or salary?", one word is enough.
   if (!type && expect === 'type' && findTerms(tokens, MONEY_WORDS).length) type = 'payment';
   const day = findDay(tokens, quantities, today);
   const isWork = type === 'work' || type === null;

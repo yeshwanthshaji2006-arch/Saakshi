@@ -1,8 +1,8 @@
 {
-  "name": "haazri",
-  "version": "2.0.0",
+  "name": "saakshi",
+  "version": "3.0.0",
   "private": true,
-  "description": "A voice work record for household workers in India",
+  "description": "Her work, witnessed. Her voice, heard. A voice work record for household workers in India",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",

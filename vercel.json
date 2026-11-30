@@ -19,6 +19,10 @@
     {
       "source": "/healthz",
       "destination": "/api/index"
+    },
+    {
+      "source": "/verify/:id",
+      "destination": "/verify.html"
     }
   ],
   "headers": [

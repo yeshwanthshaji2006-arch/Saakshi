@@ -8,6 +8,8 @@ const QRCode = require('qrcode');
 const { createServices } = require('./services');
 const { StoreError, sha256 } = require('./store');
 const { rejectCall } = require('./providers');
+const { isSilent, SILENT_DAYS } = require('./phone');
+const { createDatabase } = require('./db');
 const { runSystemCheck } = require('./selfcheck');
 const { parse } = require('./parser');
 const { asLang, describe } = require('./i18n');
@@ -58,9 +60,9 @@ const after = (action) => new After(action);
 
 // `background` keeps a hosted server awake until a short task finishes.
 function createApp({ background = (task) => task, ...options }) {
-  const haazri = createServices(options);
-  const { accounts, live, providers, workerCalls, employerCalls, certificates, support, vault, inState, deskSessions, phone: calls } = haazri;
-  const limit = createLimiter(haazri.limits);
+  const saakshi = createServices(options);
+  const { accounts, live, providers, workerCalls, employerCalls, certificates, support, vault, inState, deskSessions, phone: calls } = saakshi;
+  const limit = createLimiter(saakshi.limits);
   const env = options.env || process.env;
   const isHosted = Boolean(options.database);
   const speechPerDay = Number(env.SPEECH_DAILY_LIMIT) || (isHosted ? 500 : Infinity);
@@ -86,7 +88,7 @@ function createApp({ background = (task) => task, ...options }) {
         try {
           return await handler(req, res);
         } finally {
-          jobs = haazri.takeJobs();
+          jobs = saakshi.takeJobs();
         }
       });
       jobs.forEach((job) => background(job()));
@@ -117,7 +119,8 @@ function createApp({ background = (task) => task, ...options }) {
   app.get('/healthz', route(() => ({ ok: true })));
   app.get('/api/status', route((req) => ({
     providers: providers.status(),
-    supportOn: haazri.supportOn,
+    supportOn: saakshi.supportOn,
+    demoOn: saakshi.demoOn,
     signedIn: Boolean(accounts.userForToken(readCookie(req, COOKIE))),
   })));
 
@@ -127,10 +130,10 @@ function createApp({ background = (task) => task, ...options }) {
     limit(`understand:${req.ip}`, 60, MINUTE);
     const { text, lang } = bodyOf(req);
     const started = process.hrtime.bigint();
-    const parsed = parse(String(text || '').slice(0, 400), { today: haazri.today() });
+    const parsed = parse(String(text || '').slice(0, 400), { today: saakshi.today() });
     const missing = parsed.missing.filter((field) => field !== 'home');
     const summary = parsed.type && !missing.length
-      ? describe({ ...parsed, entryType: parsed.type }, haazri.today(), asLang(lang)) : null;
+      ? describe({ ...parsed, entryType: parsed.type }, saakshi.today(), asLang(lang)) : null;
     const { type, task, hours, amount, paid, date } = parsed;
     return { type, task, hours, amount, paid, date, missing, summary, ms: Number(process.hrtime.bigint() - started) / 1e6 };
   }));
@@ -169,7 +172,8 @@ function createApp({ background = (task) => task, ...options }) {
   }));
 
   app.get('/api/me', signedIn(null, (user) => ({
-    user, homes: haazri.homesView(user), month: haazri.today().slice(0, 7), canPhone: providers.canCall(user.phone),
+    user, homes: saakshi.homesView(user), month: saakshi.today().slice(0, 7), canPhone: providers.canCall(user.phone),
+    demo: saakshi.demo.info(user),
   })));
 
   app.post('/api/me/settings', signedIn(null, (user, req) => {
@@ -180,18 +184,18 @@ function createApp({ background = (task) => task, ...options }) {
     return { user: accounts.updateUser(user.id, changes) };
   }));
 
-  // Everything Haazri holds about this person, except private support data.
+  // Everything Saakshi holds about this person, except private support data.
   app.get('/api/me/export', signedIn(null, (user, req, res) => {
-    res.attachment('haazri-my-data.json');
+    res.attachment('saakshi-my-data.json');
     return {
       user,
-      homes: haazri.homesView(user),
-      ...(user.role === 'worker' && { record: haazri.ledgerFor(user.id).events(), certificates: certificates.listFor(user.id) }),
+      homes: saakshi.homesView(user),
+      ...(user.role === 'worker' && { record: saakshi.ledgerFor(user.id).events(), certificates: certificates.listFor(user.id) }),
     };
   }));
 
   app.post('/api/me/delete', signedIn(null, async (user, req, res) => {
-    await haazri.deleteAccount(user, bodyOf(req).pin);
+    await saakshi.deleteAccount(user, bodyOf(req).pin);
     res.clearCookie(COOKIE, { path: '/' });
   }));
 
@@ -201,7 +205,7 @@ function createApp({ background = (task) => task, ...options }) {
 
   app.post('/api/homes', signedIn('worker', (user, req) => {
     const { name, spokenName } = bodyOf(req);
-    return { id: haazri.addHome(user, { name, spokenName }).id };
+    return { id: saakshi.addHome(user, { name, spokenName }).id };
   }));
 
   app.post('/api/homes/:home/sharing', signedIn('worker', (user, req) => {
@@ -215,43 +219,43 @@ function createApp({ background = (task) => task, ...options }) {
     return { code, url, qr: await QRCode.toDataURL(url, { margin: 1, width: 360 }) };
   }));
 
-  app.post('/api/homes/:home/unlink', signedIn(null, (user, req) => haazri.unlink(user, req.params.home)));
+  app.post('/api/homes/:home/unlink', signedIn(null, (user, req) => saakshi.unlink(user, req.params.home)));
 
   app.post('/api/invites/open', route((req) => {
     limit(`invite:${req.ip}`, 30, 15 * MINUTE);
     const home = accounts.findInvite(bodyOf(req).code);
-    return { workerName: haazri.nameOf(home.workerId) };
+    return { workerName: saakshi.nameOf(home.workerId) };
   }));
 
   app.post('/api/invites/accept', signedIn('employer', (user, req) => {
     limit(`invite:${req.ip}`, 30, 15 * MINUTE);
-    return { id: haazri.acceptInvite(user, bodyOf(req).code).id };
+    return { id: saakshi.acceptInvite(user, bodyOf(req).code).id };
   }));
 
   app.post('/api/homes/:home/terms', signedIn(null, (user, req) => {
     const { monthlyPay, scheduledDays, paidLeaveDays } = bodyOf(req);
-    haazri.proposeTerms(user, req.params.home, { monthlyPay, scheduledDays, paidLeaveDays });
+    saakshi.proposeTerms(user, req.params.home, { monthlyPay, scheduledDays, paidLeaveDays });
   }));
 
   app.get('/api/homes/:home/terms', signedIn(null, (user, req) => (
-    haazri.termsPrompt(user, req.params.home, asLang(req.query.lang)))));
+    saakshi.termsPrompt(user, req.params.home, asLang(req.query.lang)))));
 
   app.post('/api/homes/:home/terms/:terms', signedIn(null, (user, req) => {
     const { words, typed, lang } = bodyOf(req);
-    return haazri.answerTerms(user, req.params.home, req.params.terms, { words: String(words || ''), typed, lang: asLang(lang) });
+    return saakshi.answerTerms(user, req.params.home, req.params.terms, { words: String(words || ''), typed, lang: asLang(lang) });
   }));
 
   // ---- Records ----
 
   app.get('/api/homes/:home/record', signedIn(null, (user, req) => (
-    haazri.record(user, req.params.home, req.query.month, asLang(req.query.lang)))));
+    saakshi.record(user, req.params.home, req.query.month, asLang(req.query.lang)))));
 
-  app.get('/api/record/verify', signedIn('worker', (user) => haazri.ledgerFor(user.id).verify()));
-  app.get('/api/inbox', signedIn('employer', (user, req) => haazri.inbox(user, asLang(req.query.lang))));
-  app.post('/api/entries/:entry/share', signedIn('worker', (user, req) => haazri.shareEntry(user, req.params.entry)));
+  app.get(['/api/records/verify', '/api/record/verify'], signedIn('worker', (user) => saakshi.ledgerFor(user.id).verify()));
+  app.get('/api/inbox', signedIn('employer', (user, req) => saakshi.inbox(user, asLang(req.query.lang))));
+  app.post('/api/entries/:entry/share', signedIn('worker', (user, req) => saakshi.shareEntry(user, req.params.entry)));
 
   app.post('/api/entries/:entry/phone', signedIn('worker', (user, req) => {
-    const token = haazri.phoneEmployer(user, req.params.entry);
+    const token = saakshi.phoneEmployer(user, req.params.entry);
     return after(async () => {
       await calls.dial(token);
       return { ok: true };
@@ -260,7 +264,7 @@ function createApp({ background = (task) => task, ...options }) {
 
   // ---- Calls ----
 
-  // A missed call. Haazri rings back, on a real phone when that is set up, or
+  // A missed call. Saakshi rings back, on a real phone when that is set up, or
   // on the same screen that asked.
   app.post('/api/call/missed', signedIn('worker', async (user, req) => {
     limit(`missed:${user.id}`, 20, MINUTE);
@@ -279,8 +283,8 @@ function createApp({ background = (task) => task, ...options }) {
   }));
 
   app.post('/api/call/start', signedIn('worker', (user, req) => {
-    const { lang, entryId } = bodyOf(req);
-    return workerCalls.start(user.id, { lang: asLang(lang), entryId });
+    const { lang, entryId, check } = bodyOf(req);
+    return workerCalls.start(user.id, { lang: asLang(lang), entryId, isCheckIn: check === true });
   }));
 
   app.post('/api/call/turn', signedIn('worker', (user, req) => {
@@ -304,22 +308,22 @@ function createApp({ background = (task) => task, ...options }) {
 
   app.post('/api/certificates/preview', signedIn('worker', (user, req) => {
     const { homeId, month, lang } = bodyOf(req);
-    return haazri.previewCertificate(user, homeId, month, asLang(lang));
+    return saakshi.previewCertificate(user, homeId, month, asLang(lang));
   }));
 
   app.post('/api/certificates', signedIn('worker', (user, req) => {
     const { homeId, month, words, lang } = bodyOf(req);
-    return haazri.createCertificate(user, { homeId, month, words: String(words || ''), lang: asLang(lang) });
+    return saakshi.createCertificate(user, { homeId, month, words: String(words || ''), lang: asLang(lang) });
   }));
 
   app.post('/api/certificates/:id/cancel', signedIn('worker', (user, req) => certificates.cancel(user.id, req.params.id)));
 
   // These three are public. The long random ID is the key to a certificate.
   app.get('/api/certificates/:id', route((req) => certificates.publicView(certificates.get(req.params.id))));
-  app.get('/api/certificates/:id/verify', route((req) => haazri.verifyCertificate(req.params.id)));
+  app.get('/api/certificates/:id/verify', route((req) => saakshi.verifyCertificate(req.params.id)));
   app.get('/api/certificates/:id/qr.svg', route(async (req, res) => {
     const { body } = certificates.get(req.params.id);
-    const svg = await QRCode.toString(`${baseUrl(req)}/verify.html?id=${body.id}`, { type: 'svg', margin: 1 });
+    const svg = await QRCode.toString(`${baseUrl(req)}/verify/${body.id}`, { type: 'svg', margin: 1 });
     return after(() => { res.type('image/svg+xml').send(svg); });
   }));
 
@@ -327,22 +331,22 @@ function createApp({ background = (task) => task, ...options }) {
 
   app.post('/api/support', signedIn('worker', async (user, req) => {
     const { pin, sentence, again, phone, time } = bodyOf(req);
-    await haazri.setSupport(user, { pin, sentence, again, phone, time });
+    await saakshi.setSupport(user, { pin, sentence, again, phone, time });
   }));
-  app.post('/api/support/off', signedIn('worker', (user, req) => haazri.clearSupport(user, bodyOf(req).pin)));
+  app.post('/api/support/off', signedIn('worker', (user, req) => saakshi.clearSupport(user, bodyOf(req).pin)));
 
   // ---- Counsellor desk. It has its own sign-in, apart from all accounts ----
 
   const atDesk = (handler) => route((req, res) => {
     const until = deskSessions.get(sha256(readCookie(req, DESK_COOKIE)));
-    if (!haazri.supportOn || !until || until < Date.now()) throw new StoreError('Please enter the access code', 401);
+    if (!saakshi.supportOn || !until || until < Date.now()) throw new StoreError('Please enter the access code', 401);
     return handler(req, res);
   });
 
   app.post('/api/desk/signin', route((req, res) => {
     limit(`desk:${req.ip}`, 10, 15 * MINUTE);
     limit('desk:all', 100, 60 * MINUTE);
-    if (!haazri.supportOn) throw new StoreError('Private support is switched off', 403);
+    if (!saakshi.supportOn) throw new StoreError('Private support is switched off', 403);
     if (!vault.isDeskCode(bodyOf(req).code)) throw new StoreError('The access code is not right', 401);
     for (const [key, until] of deskSessions) if (until < Date.now()) deskSessions.delete(key);
     const token = crypto.randomBytes(32).toString('base64url');
@@ -416,7 +420,7 @@ function createApp({ background = (task) => task, ...options }) {
     return result;
   };
 
-  // A real missed call. Haazri declines it, so it costs the caller nothing,
+  // A real missed call. Saakshi declines it, so it costs the caller nothing,
   // then calls back.
   phone.post('/voice/incoming', route((req, res) => {
     const token = calls.missedCall(textOf(req.body.CallSid), textOf(req.body.From));
@@ -457,6 +461,52 @@ function createApp({ background = (task) => task, ...options }) {
     });
   }));
 
+  // ---- Demo for judges. Off when DEMO_MODE=false ----
+
+  if (saakshi.demoOn) {
+    const { demo } = saakshi;
+    const currentUser = (req) => accounts.userForToken(readCookie(req, COOKIE));
+
+    // Used for both "Load demo data" and "Reset demo".
+    app.post(['/api/demo/load', '/api/demo/reset'], route((req, res) => {
+      limit(`demo:${req.ip}`, 20, 10 * MINUTE);
+      const user = currentUser(req);
+      if (user && !user.demo) accounts.endSession(readCookie(req, COOKIE));
+      const { worker, home, month } = demo.load(user, asLang(bodyOf(req).lang));
+      return { ...openSession(req, res, worker), home, month };
+    }));
+
+    app.post('/api/demo/switch', route((req, res) => {
+      const person = demo.switchTo(currentUser(req), String(bodyOf(req).part || ''));
+      accounts.endSession(readCookie(req, COOKIE));
+      return openSession(req, res, person);
+    }));
+
+    app.post('/api/demo/leave', route((req, res) => {
+      demo.leave(currentUser(req));
+      res.clearCookie(COOKIE, { path: '/' });
+    }));
+
+    app.post('/api/demo/tamper', route((req) => demo.tamper(currentUser(req))));
+    app.post('/api/demo/privacy', route((req) => demo.privacy(currentUser(req))));
+
+    // Moves the clock on by two days for the real rule, without changing any
+    // data. Then it makes the same check-in call, in the app.
+    app.post('/api/demo/silence', signedIn('worker', (user, req) => {
+      demo.workerOf(user);
+      const last = saakshi.ledgerFor(user.id).events().at(-1).at;
+      const isDue = isSilent(last, Date.parse(last) + SILENT_DAYS * 24 * 60 * MINUTE);
+      const device = String(bodyOf(req).device || '').slice(0, 40);
+      return after(() => {
+        if (isDue) background(wait(CALLBACK_DELAY_MS).then(() => live.send(user.id, { type: 'incoming', device, check: true })));
+        return { isDue, days: SILENT_DAYS };
+      });
+    }));
+  }
+
+  // The page that a certificate's QR code opens.
+  app.get('/verify/:id', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'verify.html')));
+
   app.use(express.static(PUBLIC_DIR));
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));
 
@@ -473,32 +523,57 @@ function createApp({ background = (task) => task, ...options }) {
     return res.status(status).json({ error: known ? error.message : fallback });
   });
 
-  app.locals.haazri = haazri;
+  app.locals.saakshi = saakshi;
   return app;
 }
 
-if (require.main === module) {
+// Docker Compose starts Postgres as well. This also creates the tables. Wait
+// for both before accepting visitors.
+async function openDatabase(url) {
+  const database = createDatabase({ url, directUrl: process.env.DATABASE_URL_UNPOOLED });
+  for (let tries = 1; ; tries += 1) {
+    try {
+      await database.run(() => null);
+      return database;
+    } catch (error) {
+      if (tries >= 30) throw error;
+      if (tries === 1) console.log('Waiting for the database...');
+      await wait(1000);
+    }
+  }
+}
+
+async function main() {
   // Docker sets these itself. Without Docker, read them from .env if it exists.
   try {
     process.loadEnvFile(path.join(__dirname, '..', '.env'));
   } catch { /* no .env file: every setting has a safe default */ }
   const port = Number(process.env.PORT) || 3000;
   const dataDir = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
-  const app = createApp({ dataDir });
-  const { haazri } = app.locals;
+  const url = String(process.env.DATABASE_URL || '').trim();
+  const database = url ? await openDatabase(url) : null;
+  const app = createApp({ dataDir, keysDir: path.join(dataDir, 'keys'), database });
+  const { saakshi } = app.locals;
   const server = app.listen(port, '0.0.0.0', () => {
-    console.log(`Haazri is ready at http://localhost:${port}`);
-    if (haazri.supportOn && !process.env.COUNSELLOR_CODE) {
-      console.log(`Practice counsellor desk: http://localhost:${port}/desk.html  Access code: ${haazri.vault.deskCode}`);
+    console.log(`Saakshi is ready at http://localhost:${port} (data in ${database ? 'Postgres' : 'files'})`);
+    if (saakshi.supportOn && !process.env.COUNSELLOR_CODE) {
+      console.log(`Practice counsellor desk: http://localhost:${port}/desk.html  Access code: ${saakshi.vault.deskCode}`);
     }
   });
   for (const signal of ['SIGTERM', 'SIGINT']) {
     process.on(signal, () => {
-      haazri.live.closeAll();
+      saakshi.live.closeAll();
       server.close(() => process.exit(0));
       server.closeIdleConnections();
     });
   }
+}
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(`Saakshi could not start: ${error.code || error.name}. Check the database settings.`);
+    process.exit(1);
+  });
 }
 
 module.exports = { createApp };

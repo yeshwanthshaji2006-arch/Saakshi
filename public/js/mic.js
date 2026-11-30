@@ -26,7 +26,7 @@ async function showFacts() {
   const rows = [
     ['Secure page (needed for the mic)', window.isSecureContext ? 'Yes' : 'No. Use localhost or https'],
     ['Words are recognised by', Voice.canListen() ? engine : 'Nothing available. Use Chrome'],
-    [`Voice for ${LANGS[lang]}`, voice || 'None. Haazri shows its words instead'],
+    [`Voice for ${LANGS[lang]}`, voice || 'None. Saakshi shows its words instead'],
     ['Microphone in use', Voice.micName() || 'Shown after you start'],
     ['Loudest sound heard', loudest ? `${Math.round(loudest * 1000) / 10}%` : 'None yet'],
   ];
@@ -65,7 +65,7 @@ async function checkEngine() {
     },
   });
   if (!hasKey) engine = 'Chrome only (no Sarvam AI key)';
-  else engine = status.signedIn ? 'Sarvam AI' : 'Chrome only. Sign in to Haazri to test Sarvam AI';
+  else engine = status.signedIn ? 'Sarvam AI' : 'Chrome only. Sign in to Saakshi to test Sarvam AI';
 }
 
 $('sample').addEventListener('click', async () => {

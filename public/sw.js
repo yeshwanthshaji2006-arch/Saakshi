@@ -2,9 +2,9 @@
 // Keeps the app shell available offline. Network first, so updates always
 // show. Nothing from /api or /twilio is ever stored.
 
-const CACHE = 'haazri-v6';
+const CACHE = 'saakshi-v7';
 const SHELL = ['./', 'index.html', 'styles.css', 'icons.svg', 'icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.json',
-  ...['app', 'call', 'charts', 'core', 'screens', 'text', 'voice', 'welcome'].map((name) => `js/${name}.js`),
+  ...['app', 'call', 'charts', 'core', 'demo', 'screens', 'text', 'voice', 'welcome'].map((name) => `js/${name}.js`),
   ...['latin', 'devanagari', 'tamil'].map((name) => `fonts/anek-${name}.woff2`)];
 
 self.addEventListener('install', (event) => {

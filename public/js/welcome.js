@@ -1,7 +1,7 @@
 // Before signing in: the first page, the try-it box, sign-up and sign-in.
 
 import { Voice } from './voice.js';
-import { LANGS, state, t, el, icon, button, iconButton, api, action, main, saveLang, toast, loadMe, voiceProblem } from './core.js';
+import { LANGS, state, t, el, icon, button, iconButton, api, action, main, saveLang, toast, loadMe, voiceProblem, isHighContrast, setContrast } from './core.js';
 import { detailCards } from './call.js';
 
 let openApp = () => {};
@@ -37,8 +37,9 @@ export function showLanguages() {
   document.body.className = 'guest';
   main().replaceChildren(el('section', { class: 'language-page' },
     el('img', { src: 'icon.svg', alt: '', width: 72, height: 72 }),
-    el('h1', {}, 'Haazri'),
-    el('p', { 'aria-hidden': 'true' }, 'हाज़िरी · ஹாஜிரி'),
+    el('h1', {}, 'Saakshi'),
+    el('p', { class: 'scripts', 'aria-hidden': 'true' }, 'साक्षी · சாட்சி'),
+    el('p', { class: 'tagline', lang: 'en' }, 'Her work, witnessed. Her voice, heard.'),
     Object.entries(LANGS).map(([lang, name]) => el('div', { class: 'language-choice', lang },
       el('button', {
         type: 'button',
@@ -64,14 +65,17 @@ export function showLanding() {
     el('span', { class: 'step-icon' }, icon(iconName)), el('h3', {}, `${number}. ${title}`), el('p', {}, text));
   main().replaceChildren(
     el('header', { class: 'site-top' },
-      el('a', { class: 'brand', href: './' }, el('img', { src: 'icon.svg', alt: '', width: 40, height: 40 }), el('strong', {}, 'Haazri')),
-      languageRow((lang) => {
-        saveLang(lang);
-        showLanding();
-      })),
+      el('a', { class: 'brand', href: './' }, el('img', { src: 'icon.svg', alt: '', width: 40, height: 40 }), el('strong', {}, 'Saakshi')),
+      el('div', { class: 'top-tools' },
+        languageRow((lang) => {
+          saveLang(lang);
+          showLanding();
+        }),
+        contrastButton())),
     el('section', { class: 'hero' },
       el('div', { class: 'hero-text' },
         invite && el('p', { class: 'invite-note' }, icon('link'), t('invited', { name: invite.workerName })),
+        el('p', { class: 'eyebrow' }, 'साक्षी · Saakshi · சாட்சி'),
         el('h1', {}, t('hero_title')),
         el('p', { class: 'lead' }, t('hero_text')),
         el('div', { class: 'actions' },
@@ -92,6 +96,15 @@ export function showLanding() {
       el('a', { href: 'mic.html' }, t('voice_check')),
       el('a', { href: 'check.html' }, t('system_check')),
       state.status.supportOn && el('a', { href: 'desk.html' }, t('desk'))));
+}
+
+function contrastButton() {
+  const node = iconButton(t('high_contrast'), 'contrast', () => {
+    setContrast(!isHighContrast());
+    node.setAttribute('aria-pressed', String(isHighContrast()));
+  });
+  node.setAttribute('aria-pressed', String(isHighContrast()));
+  return node;
 }
 
 // Speak or type anything. The result comes from the live parser.

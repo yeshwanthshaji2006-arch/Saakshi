@@ -1,5 +1,5 @@
 'use strict';
-// Every line Haazri speaks, in Hindi, Tamil and English. Native script is used
+// Every line Saakshi speaks, in Hindi, Tamil and English. Native script is used
 // because Hindi and Tamil voices read it far better than Roman spelling. Lines
 // suit a person of any gender. (The safety question is kept in safety.js.)
 

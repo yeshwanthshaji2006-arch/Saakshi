@@ -49,7 +49,9 @@ function createAccounts(file) {
     return result;
   }
 
-  const publicUser = ({ id, role, name, phone, lang, phoneCalls }) => ({ id, role, name, phone, lang, phoneCalls });
+  const publicUser = ({ id, role, name, phone, lang, phoneCalls, demo }) => ({
+    id, role, name, phone: demo ? null : phone, lang, phoneCalls, ...(demo && { demo: true }),
+  });
   const hashPin = async (pin, salt) => (await scrypt(pin, Buffer.from(salt, 'hex'), 32)).toString('hex');
 
   async function checkPin(user, pin, lockKey) {
@@ -219,7 +221,44 @@ function createAccounts(file) {
     });
   }
 
+  // ---- Demo people. They have no real phone number, and a PIN that cannot match ----
+
+  function addDemoPerson({ group, part, role, name, lang }) {
+    const user = {
+      id: crypto.randomUUID(),
+      role,
+      name,
+      phone: `demo:${crypto.randomUUID()}`,
+      lang,
+      phoneCalls: false,
+      demo: { group, part },
+      pinSalt: crypto.randomBytes(16).toString('hex'),
+      pinHash: crypto.randomBytes(32).toString('hex'),
+      createdAt: new Date().toISOString(),
+    };
+    return publicUser(change((data) => {
+      data.users.push(user);
+      return user;
+    }));
+  }
+
+  function addDemoHome({ worker, employer, name, names }) {
+    return change((data) => {
+      const home = {
+        id: crypto.randomUUID(), workerId: worker.id, employerId: employer.id, name, names, sharing: 'ask', invite: null, createdAt: new Date().toISOString(),
+      };
+      data.homes.push(home);
+      return home;
+    });
+  }
+
+  const demoOf = (id) => load().users.find((u) => u.id === id)?.demo || null;
+  const demoPeople = (group) => load().users.filter((u) => group && u.demo?.group === group).map(publicUser);
+  const oldDemoGroups = (ms) => [...new Set(load().users
+    .filter((u) => u.demo && Date.now() - Date.parse(u.createdAt) > ms).map((u) => u.demo.group))];
+
   return {
+    addDemoPerson, addDemoHome, demoPeople, oldDemoGroups, demoGroup: (id) => demoOf(id)?.group, demoPart: (id) => demoOf(id)?.part,
     signUp, signIn, confirmPin, startSession, userForToken, endSession, getUser, workers, workerByPhone, updateUser, removeUser,
     homesFor, getHome, addHome, setSharing, createInvite, findInvite, acceptInvite, unlink,
   };

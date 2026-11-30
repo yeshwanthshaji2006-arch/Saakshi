@@ -22,6 +22,7 @@ function countDays(events, homeId, month) {
     leaveConfirmed: days((e) => e.entryType === 'leave' && e.status === 'confirmed'),
     daysWaiting: days((e) => e.status === 'recorded'),
     daysDisputed: days((e) => e.status === 'disputed'),
+    daysByVoice: days((e) => e.entryType === 'work' && e.status === 'confirmed' && e.reply?.typed === false),
     coveredDigest: sha256(events.filter((e) => ids.has(e.entryId)).map((e) => e.hash).join('')),
   };
 }
@@ -35,7 +36,7 @@ function createCertificates(file, vault) {
     return { worker, home: employer, month, ...counts };
   }
 
-  function create(ledger, { workerId, worker, employer, homeId, month }) {
+  function create(ledger, { workerId, worker, employer, homeId, month, isDemo }) {
     const shown = preview(ledger, { worker, employer, homeId, month });
     const events = ledger.events();
     const chain = verifyChain(events);
@@ -45,6 +46,7 @@ function createCertificates(file, vault) {
       issuedAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + VALID_MS).toISOString(),
       homeId,
+      ...(isDemo && { demo: true }), // so made-up data can never pass as real
       ...shown,
       coveredDigest: countDays(events, homeId, month).coveredDigest,
       headSeq: events.length,
@@ -70,7 +72,7 @@ function createCertificates(file, vault) {
     const invalid = (reason) => ({ valid: false, reason });
     const text = canonical(body);
     if (sha256(text) !== hash || !vault.isSigned(text, signature)) return invalid('The certificate was changed after it was signed.');
-    if (new Date(body.expiresAt) < new Date()) return invalid('It has expired. Ask the worker for a new one.');
+    if (new Date(body.expiresAt) < new Date()) return { valid: false, expired: true, reason: 'Ask the worker for a new one.' };
     let events;
     try {
       events = ledger.events();
@@ -82,7 +84,7 @@ function createCertificates(file, vault) {
     const chain = verifyChain(past);
     if (!chain.ok) return invalid(`The work record was changed at record ${chain.brokenSeq}.`);
     const now = countDays(past, body.homeId, body.month);
-    if (chain.headHash !== body.ledgerHeadHash || Object.keys(now).some((key) => now[key] !== body[key])) {
+    if (chain.headHash !== body.ledgerHeadHash || Object.keys(now).some((key) => key in body && now[key] !== body[key])) {
       return invalid('It does not match the work record.');
     }
     // Still right for the day it was made, but that month has changed since.

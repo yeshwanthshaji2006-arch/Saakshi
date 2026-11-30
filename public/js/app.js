@@ -3,7 +3,8 @@
 import { Voice } from './voice.js';
 import { state, device, t, el, icon, api, toast, loadMe, saveLang, savedLang, whenSignedOut } from './core.js';
 import { setupWelcome, showLanding, showLanguages, readInviteLink } from './welcome.js';
-import { drawScreen, setRefresh, startWorkerCall, answerEntry } from './screens.js';
+import { drawScreen, setRefresh, startWorkerCall, answerEntry, forgetScreen } from './screens.js';
+import { setupDemo } from './demo.js';
 import { ring, isBusy, closeCall } from './call.js';
 
 const TABS = {
@@ -18,7 +19,7 @@ function drawTabs() {
   document.body.className = 'signed-in';
   const waiting = state.user.role === 'employer' ? state.homes.reduce((sum, home) => sum + home.waiting, 0) : 0;
   document.getElementById('tabs').replaceChildren(
-    el('div', { class: 'brand' }, el('img', { src: 'icon.svg', alt: '', width: 40, height: 40 }), el('strong', {}, 'Haazri')),
+    el('div', { class: 'brand' }, el('img', { src: 'icon.svg', alt: '', width: 40, height: 40 }), el('div', {}, el('strong', {}, 'Saakshi'), el('small', { lang: 'hi' }, 'साक्षी'))),
     ...TABS[state.user.role].map(([view, iconName, label]) => el('button', {
       type: 'button',
       class: 'tab',
@@ -32,6 +33,7 @@ function drawTabs() {
     }, icon(iconName), el('span', {}, t(label)), view === 'home' && waiting > 0 && el('b', { class: 'count' }, String(waiting)))),
     el('p', { class: 'live', id: 'live', role: 'status' }, el('i', {}), t('connecting')),
     el('p', { class: 'services' }, ...Object.entries(state.status.providers).map(([key, value]) => el('span', {}, `${t(`service_${key}`)}: ${value}`))));
+  document.body.classList.toggle('is-demo', Boolean(state.user.demo));
   showLive();
 }
 
@@ -78,12 +80,14 @@ async function ringForEntry(entryId) {
 
 // If the live link drops for a moment, the call back still rings.
 let callTimer = null;
+let isCheck = false; // the two-day check-in, not a normal call
 function ringForWorker() {
   clearTimeout(callTimer);
   callTimer = null;
-  if (!isBusy()) ring({ title: 'Haazri', subtitle: t('ring_worker'), onAnswer: () => startWorkerCall() });
+  if (!isBusy()) ring({ title: 'Saakshi', subtitle: t('ring_worker'), onAnswer: () => startWorkerCall(undefined, isCheck) });
 }
-function expectCall() {
+function expectCall({ check = false } = {}) {
+  isCheck = check;
   clearTimeout(callTimer);
   callTimer = setTimeout(ringForWorker, 5000);
 }
@@ -123,9 +127,17 @@ function connect() {
   };
 }
 
-function openApp() {
+// Opens the app as whoever is now signed in, such as after loading the demo.
+async function enterApp({ view = 'home', ...place } = {}) {
+  await loadMe();
+  saveLang(state.user.lang);
+  openApp(view, place);
+}
+
+function openApp(view = 'home', place = {}) {
+  forgetScreen();
   Voice.setup({ sarvam: state.status.providers.speech === 'Sarvam AI' });
-  state.view = 'home';
+  Object.assign(state, { recordMonth: null, ...place, view });
   drawTabs();
   connect();
   refresh();
@@ -139,7 +151,9 @@ function signedOut() {
   callTimer = null;
   Voice.setup({ sarvam: false });
   state.user = null;
+  state.demo = null;
   state.homes = [];
+  forgetScreen();
   closeCall();
   document.querySelectorAll('dialog').forEach((dialog) => dialog.close());
   document.getElementById('tabs').replaceChildren();
@@ -149,13 +163,14 @@ function signedOut() {
 async function start() {
   state.lang = savedLang();
   setRefresh(refresh, expectCall);
-  setupWelcome(openApp);
+  setupWelcome(() => openApp());
   whenSignedOut(signedOut);
   document.addEventListener('pointerdown', () => Voice.unlock(), { once: true });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   const [status] = await Promise.all([api('status').catch(() => null), readInviteLink()]);
   if (status) state.status = status;
+  setupDemo({ enterApp, expectCall });
   Voice.setup({
     sarvam: false, // turned on after signing in, because it needs an account
     notice(key, detail = '') {

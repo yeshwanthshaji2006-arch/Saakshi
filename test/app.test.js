@@ -58,7 +58,7 @@ async function withApp(fn, options = {}) {
   try {
     await fn({ client, person, pair, base, dataDir, app });
   } finally {
-    app.locals.haazri.live.closeAll();
+    app.locals.saakshi.live.closeAll();
     server.closeAllConnections();
     await new Promise((resolve) => { server.close(resolve); });
   }
@@ -108,7 +108,7 @@ async function listen(base, cookie) {
 }
 
 test('app: starts with no keys, no accounts and no made-up records', () => withApp(async ({ client, base, dataDir }) => {
-  assert.match(await (await fetch(base)).text(), /Haazri/);
+  assert.match(await (await fetch(base)).text(), /Saakshi/);
   const { api } = client();
   assert.deepEqual((await api('/healthz')).data, { ok: true });
   assert.deepEqual((await api('/api/status')).data.providers, { speech: 'Browser', understanding: 'Rules', phone: 'Simulated (Twilio keys not set)' });
@@ -323,7 +323,7 @@ for (const lang of ['hi', 'ta', 'en']) {
 
     const desk = client();
     assert.equal((await desk.api('/api/desk/signin', { code: '1' })).status, 401);
-    await desk.api('/api/desk/signin', { code: app.locals.haazri.vault.deskCode });
+    await desk.api('/api/desk/signin', { code: app.locals.saakshi.vault.deskCode });
     const requests = async () => (await desk.api('/api/desk/requests')).data;
 
     const unclear = await call(worker, [withSentence, 'hmm', hours, yes, no]);
@@ -435,10 +435,10 @@ test('leaving: deleting an account needs the PIN, and removes its data', () => w
 }));
 
 test('system check: every check passes and no temporary data is left behind', async () => {
-  const before = fs.readdirSync(path.dirname(tempDir)).filter((name) => name.startsWith('haazri-check-')).length;
+  const before = fs.readdirSync(path.dirname(tempDir)).filter((name) => name.startsWith('saakshi-check-')).length;
   const { results, passed, total } = await runSystemCheck();
   assert.equal(passed, total, JSON.stringify(results.filter((r) => !r.ok)));
-  assert.equal(fs.readdirSync(path.dirname(tempDir)).filter((name) => name.startsWith('haazri-check-')).length, before);
+  assert.equal(fs.readdirSync(path.dirname(tempDir)).filter((name) => name.startsWith('saakshi-check-')).length, before);
 });
 
 test('providers: the LLM is used when valid, and falls back when it fails', async () => {

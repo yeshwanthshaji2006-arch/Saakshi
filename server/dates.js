@@ -1,5 +1,5 @@
 'use strict';
-// Every date in Haazri is a calendar day in India. Containers usually run in
+// Every date in Saakshi is a calendar day in India. Containers usually run in
 // UTC, so the day is worked out from IST (UTC+5:30), never the server clock.
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;

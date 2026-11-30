@@ -4,7 +4,7 @@
 import { Voice } from './voice.js';
 import {
   LANGS, state, device, t, el, icon, button, api, action, main, saveLang, toast, loadMe, sheet, confirmSheet, field, badge,
-  rupees, monthName, dayName, timeName,
+  rupees, monthName, dayName, timeName, skeleton, errorScreen, serviceList, isHighContrast, setContrast,
 } from './core.js';
 import { workerCall, employerCall, termsCall, certificateCall } from './call.js';
 import { calendar, payChart, statusChart } from './charts.js';
@@ -28,9 +28,21 @@ export async function drawScreen() {
   drawing += 1;
   const mine = drawing;
   const screens = { home: isWorker() ? workerHome : employerInbox, record: recordScreen, homes: homesScreen, me: meScreen };
-  const content = await screens[state.view]();
-  if (mine === drawing && state.user) main().replaceChildren(el('div', { class: 'screen' }, content));
+  const key = `${state.user.id}:${state.view}`;
+  if (shownScreen !== key) main().replaceChildren(skeleton());
+  try {
+    const content = await screens[state.view]();
+    if (mine !== drawing || !state.user) return;
+    main().replaceChildren(el('div', { class: `screen ${shownScreen === key ? '' : 'enter'}` }, content));
+    shownScreen = key;
+  } catch (error) {
+    if (mine !== drawing || !state.user) return;
+    if (shownScreen === key) throw error; // keep what is on screen, and show a message
+    main().replaceChildren(errorScreen(error.message, refreshApp));
+  }
 }
+let shownScreen = '';
+export const forgetScreen = () => { shownScreen = ''; };
 
 const reply = (fn) => action(async () => {
   Voice.unlock();
@@ -61,8 +73,8 @@ export async function giveMissedCall(phone = false, check = false) {
   if (mode === 'app') expectCall();
 }
 
-export function startWorkerCall(entryId) {
-  workerCall({ entryId, onEnd: (result) => {
+export function startWorkerCall(entryId, check = false) {
+  workerCall({ entryId, check, onEnd: (result) => {
     if (result?.savedIds?.length) toast(t('saved_count', { n: result.savedIds.length }), 'good');
     refreshApp();
   } });
@@ -79,6 +91,7 @@ async function workerHome() {
     ];
   }
   const records = await Promise.all(homes.map((home) => api(`homes/${home.id}/record?lang=${state.lang}`)));
+  const callStatus = el('p', { class: 'call-now', role: 'status' });
   const today = records.flatMap((record, i) => record.entries
     .filter((entry) => entry.date === record.today)
     .map((entry) => ({ entry, home: homes[i] })));
@@ -87,10 +100,23 @@ async function workerHome() {
     el('div', { class: 'home-grid' },
       el('section', { class: 'call-card' },
         el('h1', {}, t('hello', { name: state.user.name })),
-        el('p', {}, t('call_text')),
-        el('button', { type: 'button', class: 'call-button', onclick: action(() => giveMissedCall()) },
-          icon('phone'), el('span', {}, t('missed_call'))),
-        state.canPhone && button(t('ring_phone'), 'ghost', action(() => giveMissedCall(true)), 'keypad')),
+        el('p', {}, t(state.canPhone ? 'call_text_phone' : 'call_text')),
+        el('button', { type: 'button', class: 'call-button', onclick: action(async (event, target) => {
+          target.classList.add('is-ringing');
+          callStatus.textContent = t('calling_back');
+          try {
+            await giveMissedCall(state.canPhone);
+            if (state.canPhone) callStatus.textContent = t('phone_ringing');
+            await new Promise((resolve) => { setTimeout(resolve, 2500); });
+          } finally {
+            target.classList.remove('is-ringing');
+            callStatus.textContent = '';
+          }
+        }) }, icon('phone'), el('span', {}, t(state.canPhone ? 'ring_phone' : 'missed_call'))),
+        callStatus,
+        state.canPhone
+          ? button(t('call_in_app'), 'ghost', action(() => giveMissedCall()), 'mic')
+          : el('small', { lang: 'en' }, `Phone: ${state.status.providers.phone}`)),
       el('section', { class: 'panel' },
         el('h2', {}, t('today')),
         today.length
@@ -168,12 +194,13 @@ function showEntry(entry, home) {
         el('code', {}, event.hash.slice(0, 16)))))));
 }
 
-function entryRow(entry, home, showHome = true) {
+function entryRow(entry, entryHome, showHome = true) {
+  const home = entryHome || state.homes.find((item) => item.id === entry.home);
   return el('li', {}, el('button', { type: 'button', class: 'entry', onclick: () => showEntry(entry, home) },
     el('span', { class: `entry-icon ${entry.status}` }, icon(TYPE_ICONS[entry.entryType])),
     el('span', { class: 'entry-text' },
       el('strong', {}, entry.text),
-      el('small', {}, showHome ? home.title : dayName(entry.date))),
+      el('small', {}, showHome ? home.title : t(`type_${entry.entryType}`))),
     badge(entry.status)));
 }
 
@@ -204,10 +231,33 @@ async function employerInbox() {
         el('p', { class: 'who' }, icon('person'), el('strong', {}, entry.workerName)),
         el('h2', {}, entry.text),
         state.lang !== 'en' && el('p', { class: 'muted', lang: 'en' }, entry.english),
-        button(t('listen_answer'), 'primary wide', reply(async () => answerEntry(entry.entryId, entry.workerName)), 'sound'))))
+        button(t('listen_answer'), 'primary wide', reply(async () => answerEntry(entry.entryId, entry.workerName)), 'sound'),
+        el('div', { class: 'yes-no', role: 'group', 'aria-label': t('or_tap') },
+          button(t('yes'), 'yes-btn', action(() => tapReply(entry, [t('yes')])), 'check'),
+          button(t('no'), 'no-btn', () => askReason(entry), 'close')))))
       : empty('check', t(homes.length ? 'inbox_empty' : 'inbox_no_worker')),
     !homes.length && !invited && joinForm(),
   ];
+}
+
+// The Yes and No buttons are a backup for voice. They follow the same steps,
+// and the record says the reply was tapped, not spoken.
+async function tapReply(entry, answers) {
+  let result = await api('reply/start', { lang: state.lang, entryId: entry.entryId });
+  for (const text of answers) result = await api('reply/turn', { sessionId: result.sessionId, text, typed: true });
+  toast(result.lines.at(-1).text, result.outcome === 'confirmed' ? 'good' : '');
+  refreshApp();
+}
+
+function askReason(entry) {
+  const { input, node } = voiceInput({ maxLength: 400, 'aria-label': t('what_is_wrong') });
+  const { close } = sheet(t('what_is_wrong'), el('p', {}, entry.text), el('form', {
+    class: 'form',
+    onsubmit: action(async () => {
+      await tapReply(entry, [t('no'), input.value.trim()]);
+      close();
+    }),
+  }, field(t('reason'), node), el('button', { type: 'submit', class: 'btn primary big wide' }, t('send'))));
 }
 
 function joinForm() {
@@ -254,8 +304,17 @@ async function recordScreen() {
       homePicker(home),
       el('select', { 'aria-label': t('month'), onchange: (event) => openRecord(home.id, event.target.value) },
         [...new Set([month, ...record.months])].sort().reverse().map((m) => el('option', { value: m, selected: m === month }, monthName(m))))),
-    chain && el('p', { class: `integrity ${chain.ok ? 'ok' : 'bad'}` }, icon(chain.ok ? 'shield' : 'alert'),
-      t(chain.ok ? 'integrity_ok' : 'integrity_bad', { n: chain.ok ? chain.count : chain.brokenSeq })),
+    el('section', { class: 'summary-card' },
+      el('div', { class: 'summary-top' }, el('h2', {}, monthName(month)),
+        chain && el('p', { class: `integrity ${chain.ok ? 'ok' : 'bad'}`, role: 'status' }, icon(chain.ok ? 'shield' : 'alert'),
+          el('span', {}, el('strong', {}, t(chain.ok ? 'integrity_ok' : 'integrity_bad', { n: chain.brokenSeq })),
+            chain.ok && el('small', {}, t('integrity_count', { n: chain.count }))))),
+      el('dl', { class: 'summary-numbers' },
+        tile(t('days_worked'), pay.workDays),
+        tile(t('leave_short'), pay.leaveDays),
+        tile(t('pay_advances'), rupees(pay.advances)),
+        el('div', { class: 'pay-hero' }, el('dt', {}, t(pay.balance < 0 ? 'pay_over' : month < record.today.slice(0, 7) ? 'amount_due' : 'pay_balance')),
+          el('dd', {}, el('strong', {}, pay.balance === null ? '—' : rupees(Math.abs(pay.balance))))))),
     el('div', { class: 'record-grid' },
       el('section', { class: 'panel' }, el('h2', {}, t('pay_title')),
         pay.terms ? payChart(pay) : empty('handshake', t('no_terms'), button(t('set_terms'), 'primary', () => termsSheet(home), 'handshake'))),
@@ -270,7 +329,9 @@ async function recordScreen() {
         selectedDay && button(t('show_all'), 'quiet small', () => pickDay(null))),
       !selectedDay && statusChart(pay.counts),
       entries.length
-        ? el('ul', { class: 'entry-list' }, entries.map((entry) => entryRow(entry, home, false)))
+        ? [...new Set(entries.map((entry) => entry.date))].map((date) => el('div', { class: 'day-group' },
+          el('h3', {}, dayName(date)),
+          el('ul', { class: 'entry-list' }, entries.filter((entry) => entry.date === date).map((entry) => entryRow(entry, null, false)))))
         : empty('calendar', t('no_entries'))),
     canCertify && el('section', { class: 'panel certify' },
       icon('certificate'), el('div', {}, el('h2', {}, t('certificate')), el('p', {}, t('certificate_text'))),
@@ -369,7 +430,7 @@ async function inviteSheet(home) {
     el('div', { class: 'actions' },
       navigator.share && button(t('share_link'), 'primary', action(async () => {
         try {
-          await navigator.share({ title: 'Haazri', text: message, url });
+          await navigator.share({ title: 'Saakshi', text: message, url });
         } catch (error) {
           if (error.name !== 'AbortError') throw new Error(t('error'));
         }
@@ -428,7 +489,8 @@ async function meScreen() {
   const certificates = isWorker() ? await api('certificates') : [];
   return [
     pageTitle(user.name),
-    el('p', { class: 'muted' }, `${t(`role_${user.role}`)} · ${user.phone}`),
+    el('div', { class: 'profile' }, el('span', { class: 'avatar', 'aria-hidden': 'true' }, [...user.name][0]),
+      el('p', {}, el('strong', {}, t(`role_${user.role}`)), el('span', { class: 'muted' }, user.phone || 'Demo account'))),
     el('div', { class: 'cards wide-cards' },
       el('section', { class: 'panel form' }, el('h2', {}, t('language')),
         el('div', { class: 'picker' }, Object.entries(LANGS).map(([lang, name]) => el('button', {
@@ -439,6 +501,9 @@ async function meScreen() {
             refreshApp();
           }),
         }, name))),
+        el('label', { class: 'check' },
+          el('input', { type: 'checkbox', checked: isHighContrast(), onchange: (event) => setContrast(event.target.checked) }),
+          el('span', {}, t('high_contrast'))),
         state.canPhone && el('label', { class: 'check' },
           el('input', { type: 'checkbox', checked: user.phoneCalls, onchange: action((event) => api('me/settings', { phoneCalls: event.target.checked }).then(refreshApp)) }),
           el('span', {}, t('phone_calls'))),
@@ -447,18 +512,19 @@ async function meScreen() {
         state.canPhone && el('p', { class: 'note' }, t('phone_note'))),
       isWorker() && el('section', { class: 'panel' }, el('h2', {}, t('my_certificates')),
         certificates.length ? el('ul', { class: 'plain-list' }, certificates.map(certificateRow)) : el('p', { class: 'muted' }, t('no_certificates'))),
-      isWorker() && state.status.supportOn && el('section', { class: 'panel' }, el('h2', {}, t('support')),
+      el('section', { class: 'panel' }, el('h2', {}, t('services')), el('ul', { class: 'service-list' }, serviceList())),
+      isWorker() && state.status.supportOn && el('section', { class: 'panel' }, el('h2', {}, t('support'), el('span', { class: 'practice-tag' }, t('practice_only'))),
         el('p', {}, t('support_text')), button(t('open_settings'), 'quiet', supportSheet, 'lock')),
       el('section', { class: 'panel' }, el('h2', {}, t('my_data')), el('p', {}, t('my_data_text')),
         el('div', { class: 'actions' },
-          el('a', { class: 'btn quiet', href: '/api/me/export', download: 'haazri-my-data.json' }, icon('download'), el('span', {}, t('download'))),
+          el('a', { class: 'btn quiet', href: '/api/me/export', download: 'saakshi-my-data.json' }, icon('download'), el('span', {}, t('download'))),
           el('a', { class: 'btn quiet', href: 'mic.html' }, icon('mic'), el('span', {}, t('voice_check'))),
           el('a', { class: 'btn quiet', href: 'check.html' }, icon('shield'), el('span', {}, t('system_check'))),
           button(t('sign_out'), 'quiet', action(async () => {
             await api('auth/signout', {});
             window.location.reload();
           }), 'exit'),
-          button(t('delete_account'), 'text-danger', deleteSheet)))),
+          !user.demo && button(t('delete_account'), 'text-danger', deleteSheet)))),
   ];
 }
 

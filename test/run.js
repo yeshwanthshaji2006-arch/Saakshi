@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'haazri-test-'));
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'saakshi-test-'));
 let fileCount = 0;
 const tempFile = () => path.join(tempDir, `file-${(fileCount += 1)}.json`);
 const TODAY = '2026-11-20';

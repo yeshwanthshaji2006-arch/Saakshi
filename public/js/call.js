@@ -31,7 +31,7 @@ export function showDetail(field, value) {
   return value;
 }
 
-// The details Haazri has understood so far. Missing ones stay empty.
+// The details Saakshi has understood so far. Missing ones stay empty.
 export function detailCards(draft, skip = []) {
   const fields = (FIELDS[draft.type] || FIELDS.work).filter((name) => !skip.includes(name));
   return el('dl', { class: 'details' }, fields.map((name) => {
@@ -96,9 +96,12 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
   Voice.unlock();
   const orb = el('button', { type: 'button', class: 'orb', 'aria-label': t('tap_mic'), onclick: tapMic }, icon('mic'));
   const status = el('p', { class: 'call-status', role: 'status' });
-  const line = el('p', { class: 'call-line', 'aria-live': 'polite' });
-  const gloss = el('p', { class: 'call-gloss', lang: 'en' });
-  const heard = el('p', { class: 'call-heard', 'aria-live': 'polite' });
+  const heard = el('p', { class: 'bubble mine call-heard', 'aria-live': 'polite' });
+  // What was said stays only until this call closes. It is never saved here.
+  const chat = el('div', { class: 'chat', 'aria-live': 'polite' }, heard);
+  const wave = el('div', { class: 'wave', 'aria-hidden': 'true' }, Array.from({ length: 5 }, () => el('i', {})));
+  const STEPS = ['ringing', 'listening', 'saving'];
+  const steps = el('ol', { class: 'call-steps' }, STEPS.map((name) => el('li', {}, t(`step_${name}`))));
   const details = el('div', { class: 'call-details' });
   const choices = el('div', { class: 'call-choices' });
   const input = el('input', { type: 'text', maxLength: 400, autocomplete: 'off', placeholder: t('type_here'), 'aria-label': t('type_here') });
@@ -111,25 +114,44 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
 
   const screen = openScreen('talking', title, [
     el('header', { class: 'call-top' }, el('strong', {}, title), iconButton(t('hang_up'), 'hangup', () => screen.close(), 'hang')),
-    el('div', { class: 'call-main' }, details, line, gloss, orb, status, heard),
-    el('footer', { class: 'call-bottom' }, choices, form, typeButton),
+    steps,
+    el('div', { class: 'call-main' }, details, chat),
+    el('footer', { class: 'call-bottom' }, wave, orb, status, choices, form, typeButton),
   ]);
 
   let failures = 0;
   let listenTurn = 0;
   let resolveAnswer = null;
   let last = null;
-  let wantsToSpeak = false; // she tapped the mic while Haazri was speaking
+  let wantsToSpeak = false; // she tapped the mic while Saakshi was speaking
+
+  function setStep(current) {
+    [...steps.children].forEach((node, i) => {
+      node.className = i < current ? 'done' : '';
+      if (i === current) node.setAttribute('aria-current', 'step');
+      else node.removeAttribute('aria-current');
+    });
+  }
+
+  function addBubble(side, text, english = '') {
+    chat.querySelector('.call-line')?.classList.remove('call-line');
+    heard.before(el('div', { class: `bubble ${side}` },
+      el('p', { class: side === 'theirs' ? 'call-line' : '' }, text), english && el('small', { lang: 'en' }, english)));
+    heard.textContent = '';
+    scrollDown();
+  }
+  const scrollDown = () => { chat.parentElement.scrollTop = chat.parentElement.scrollHeight; };
 
   function setMode(mode) {
     orb.className = `orb ${mode}`;
+    wave.className = `wave ${mode}`;
     orb.disabled = !['ready', 'speaking'].includes(mode) || !Voice.canListen();
     status.textContent = mode === 'ready' ? t(Voice.canListen() ? 'tap_mic' : 'voice_off') : t(mode);
     choices.inert = !resolveAnswer;
     input.disabled = !resolveAnswer;
   }
 
-  // Tapping while Haazri speaks skips the rest and starts listening.
+  // Tapping while Saakshi speaks skips the rest and starts listening.
   function tapMic() {
     if (!orb.classList.contains('speaking')) {
       hear();
@@ -164,7 +186,7 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
     resolveAnswer = null;
     listenTurn += 1;
     Voice.stopListening();
-    heard.textContent = text;
+    addBubble('mine', text);
     setMode('thinking');
     resolve({ text, typed });
   }
@@ -183,11 +205,19 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
     const mine = listenTurn;
     const active = () => screen.open && mine === listenTurn && resolveAnswer;
     wantsToSpeak = false;
-    Voice.setLevel((level) => orb.style.setProperty('--level', Math.min(1, level * 9).toFixed(2)));
+    Voice.setLevel((level) => {
+      const value = Math.min(1, level * 9).toFixed(2);
+      orb.style.setProperty('--level', value);
+      wave.style.setProperty('--level', value);
+    });
     try {
       const text = await Voice.listen(state.lang, {
         quick: last?.expect === 'yesno',
-        onPartial: (words) => { if (active()) heard.textContent = words; },
+        onPartial: (words) => {
+          if (!active()) return;
+          heard.textContent = words;
+          scrollDown();
+        },
         onState: (mode) => { if (active()) setMode(mode); },
       });
       if (!active()) return;
@@ -204,11 +234,12 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
       if (failures >= 2) {
         showTyping();
         setMode('ready');
-        heard.textContent = voiceProblem(error.message);
+        heard.textContent = '';
+        status.textContent = voiceProblem(error.message);
         return;
       }
       setMode('speaking');
-      heard.textContent = t('not_heard');
+      addBubble('theirs', t('not_heard'));
       await Voice.speak(t('not_heard'), state.lang);
       if (active()) hear();
     }
@@ -227,10 +258,10 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
     showChoices(result.done ? {} : result);
     heard.textContent = '';
     wantsToSpeak = false;
+    setStep(result.done ? 2 : 1);
     for (const item of result.lines) {
       if (!screen.open) return;
-      line.textContent = item.text;
-      gloss.textContent = state.lang !== 'en' && item.english !== item.text ? item.english : '';
+      addBubble('theirs', item.text, state.lang !== 'en' && item.english !== item.text ? item.english : '');
       if (wantsToSpeak) continue; // still shows the last line, which is the question
       setMode('speaking');
       await Voice.speak(item.text, state.lang);
@@ -243,6 +274,7 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
   };
   Voice.holdMic(); // ready before the first question, so the first words are not lost
   setMode('thinking');
+  setStep(0);
   try {
     await showResult(await start());
     while (screen.open && !last.done) {
@@ -258,13 +290,13 @@ export async function runCall({ title, start, turn, onEnd = () => {} }) {
 
 // ---- The calls people make ----
 
-export function workerCall({ entryId, onEnd }) {
+export function workerCall({ entryId, check = false, onEnd }) {
   let sessionId;
   return runCall({
-    title: 'Haazri',
+    title: 'Saakshi',
     onEnd,
     async start() {
-      const result = await api('call/start', { lang: state.lang, entryId });
+      const result = await api('call/start', { lang: state.lang, entryId, check });
       ({ sessionId } = result);
       return result;
     },

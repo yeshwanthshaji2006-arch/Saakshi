@@ -1,5 +1,7 @@
+name: saakshi
+
 services:
-  haazri:
+  saakshi:
     build: .
     ports:
       - "3000:3000"
@@ -10,16 +12,41 @@ services:
       # Fixed inside the container, so a value in .env cannot break startup.
       PORT: "3000"
       DATA_DIR: /app/data
+      # This database is only reachable from inside this setup. It has no open
+      # port, so this is a local password, not a secret.
+      DATABASE_URL: postgres://saakshi:saakshi-local@db:5432/saakshi
+      DATABASE_URL_UNPOOLED: ""
     volumes:
-      - haazri-data:/app/data
+      # Only the security keys are kept here. All other data is in Postgres.
+      - saakshi-keys:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
     init: true
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 12
+      start_period: 10s
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: saakshi
+      POSTGRES_PASSWORD: saakshi-local
+      POSTGRES_DB: saakshi
+    volumes:
+      - saakshi-db:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U saakshi -d saakshi -h 127.0.0.1"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
       start_period: 5s
 
 volumes:
-  haazri-data:
+  saakshi-keys:
+  saakshi-db:

@@ -9,7 +9,7 @@ const { test } = require('./run');
 const { createProviders, twiml } = require('../server/providers');
 const { SAFETY_LINES } = require('../server/safety');
 
-const BASE = 'https://haazri.example';
+const BASE = 'https://saakshi.example';
 const SECRET = 'a-long-test-secret';
 const REQUIRED = {
   TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 'token', TWILIO_PHONE_NUMBER: '+15550000000', PUBLIC_BASE_URL: `${BASE}/`,
@@ -248,14 +248,14 @@ module.exports = ({ withApp, record, PIN, SAFETY, nextPhone }) => {
 
   test('phone: private support uses the same rules, and the employer call shows nothing', () => withPhone(async (t) => {
     const desk = t.client();
-    await desk.api('/api/desk/signin', { code: t.app.locals.haazri.vault.deskCode });
+    await desk.api('/api/desk/signin', { code: t.app.locals.saakshi.vault.deskCode });
     const requests = async () => (await desk.api('/api/desk/requests')).data.length;
     await t.worker.api('/api/support', { pin: PIN, sentence: SAFETY.hi, again: SAFETY.hi, phone: '9999900000', time: '16:30' });
     const { question, closing } = SAFETY_LINES.hi;
-    const haazri = t.app.locals.haazri;
+    const saakshi = t.app.locals.saakshi;
     const play = async (...answers) => {
-      const token = haazri.phone.prepare(haazri.accounts.getUser(t.worker.user.id), { kind: 'worker', isNext: true });
-      await haazri.phone.dial(token);
+      const token = saakshi.phone.prepare(saakshi.accounts.getUser(t.worker.user.id), { kind: 'worker', isNext: true });
+      await saakshi.phone.dial(token);
       const made = t.placed.at(-1);
       let xml = await t.call.start(made);
       const heard = [];
@@ -298,7 +298,7 @@ module.exports = ({ withApp, record, PIN, SAFETY, nextPhone }) => {
     const run = (secret) => fetch(`${t.base}/tasks/silence-check`, { method: 'POST', headers: { Authorization: `Bearer ${secret}` } });
     assert.equal((await run('wrong')).status, 401);
     assert.equal((await run(SECRET)).status, 200);
-    const { phone } = t.app.locals.haazri;
+    const { phone } = t.app.locals.saakshi;
     const day = 24 * 60 * 60 * 1000;
     const at = (days, time) => Date.parse(`${new Date(Date.now() + 5.5 * 3600000 + days * day).toISOString().slice(0, 10)}T${time}:00+05:30`);
     const before = t.placed.length;
@@ -318,7 +318,7 @@ module.exports = ({ withApp, record, PIN, SAFETY, nextPhone }) => {
   }));
 
   test('phone: the check-in uses the worker’s own safe time, and a missed one means nothing', () => withPhone(async (t) => {
-    const { phone, support } = t.app.locals.haazri;
+    const { phone, support } = t.app.locals.saakshi;
     const at = (time) => Date.parse(`${new Date(Date.now() + 5.5 * 3600000 + 2 * 86400000).toISOString().slice(0, 10)}T${time}:00+05:30`);
     await t.worker.api('/api/support', { pin: PIN, sentence: SAFETY.hi, again: SAFETY.hi, phone: '9999900000', time: '09:30' });
     assert.equal(phone.prepareChecks(at('18:10')).length, 0);
@@ -348,7 +348,7 @@ module.exports = ({ withApp, record, PIN, SAFETY, nextPhone }) => {
     const other = await t.person('worker', 'Other');
     assert.equal((await other.api('/api/me')).data.canPhone, false);
     assert.equal((await other.api('/api/call/missed', { phone: true })).status, 403);
-    const { phone, accounts } = t.app.locals.haazri;
+    const { phone, accounts } = t.app.locals.saakshi;
     const employer = () => accounts.getUser(t.employer.user.id);
     assert.equal(phone.canRing(employer()), false, 'listed, but calls are not turned on');
     await t.employer.api('/api/me/settings', { phoneCalls: true });

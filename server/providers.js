@@ -137,13 +137,13 @@ function createProviders(env = process.env, fetchFn = fetch) {
 
   // ---- Twilio ----
 
-  // Anyone can type any number when they sign up. So Haazri only calls Indian
+  // Anyone can type any number when they sign up. So Saakshi only calls Indian
   // mobiles on the operator's own list. Short numbers such as 112 never pass.
   const canCall = (number) => has.twilio && /^\+91[6-9]\d{9}$/.test(number) && allowedNumbers.has(number);
 
   const isDemoNumber = (number) => demoNumbers.has(number);
 
-  // Makes the call and returns Twilio's CallSid. Twilio then asks Haazri what
+  // Makes the call and returns Twilio's CallSid. Twilio then asks Saakshi what
   // to say at each step, and reports how the call went.
   async function startCall(number, token) {
     if (!canCall(number)) throw new StoreError('Real phone calls are not set up for this number', 403);

@@ -1,5 +1,5 @@
 'use strict';
-// Joins the parts of Haazri together. The web server uses this with the real
+// Joins the parts of Saakshi together. The web server uses this with the real
 // data folder. The system check uses it with a temporary one.
 
 const path = require('node:path');
@@ -11,6 +11,7 @@ const { createLive } = require('./live');
 const { createWorkerCalls, createEmployerCalls } = require('./conversation');
 const { createProviders } = require('./providers');
 const { createPhone } = require('./phone');
+const { createDemo } = require('./demo');
 const { sentenceProblem } = require('./safety');
 const { classifyReply } = require('./parser');
 const { say, asLang } = require('./i18n');
@@ -23,12 +24,13 @@ const SENTENCE_PROBLEMS = {
   common: 'This is too close to something you have said about work. Choose a different sentence.',
 };
 
-function createServices({ dataDir, database = null, env = process.env, today = () => todayIST(), fetchFn = fetch }) {
+// keysDir is a private folder for the keys, for when only the data is in a database.
+function createServices({ dataDir, keysDir = null, database = null, env = process.env, today = () => todayIST(), fetchFn = fetch }) {
   if (database) {
     useDatabase(database);
     dataDir = DB_ROOT;
   }
-  const vault = createVault(path.join(dataDir, 'keys'), env);
+  const vault = createVault(keysDir || path.join(dataDir, 'keys'), env);
   const accounts = createAccounts(path.join(dataDir, 'accounts.json'));
   const support = createSupportStore(path.join(dataDir, 'support.json'), vault);
   const certificates = createCertificates(path.join(dataDir, 'certificates.json'), vault);
@@ -44,6 +46,7 @@ function createServices({ dataDir, database = null, env = process.env, today = (
     return list;
   };
   const providers = createProviders(env, fetchFn);
+  const demoOn = String(env.DEMO_MODE || 'true').toLowerCase() !== 'false';
   const supportOn = String(env.SUPPORT_SIGNAL || 'practice').toLowerCase() !== 'off';
 
   // Worker IDs are made by the server, so they are safe to use as file names.
@@ -243,7 +246,7 @@ function createServices({ dataDir, database = null, env = process.env, today = (
 
   function certificateDetails(user, homeId, month) {
     const home = accounts.getHome(user, homeId);
-    return { workerId: user.id, worker: user.name, employer: employerLabel(home), homeId: home.id, month };
+    return { workerId: user.id, worker: user.name, employer: employerLabel(home), homeId: home.id, month, isDemo: Boolean(user.demo) };
   }
 
   function previewCertificate(user, homeId, month, lang) {
@@ -287,6 +290,10 @@ function createServices({ dataDir, database = null, env = process.env, today = (
 
   async function deleteAccount(user, pin) {
     await accounts.confirmPin(user.id, pin);
+    removePerson(user);
+  }
+
+  function removePerson(user) {
     const homes = accounts.homesFor(user);
     // First, so a problem here stops the rest from being half deleted.
     if (user.role === 'worker') support.forget(user.id);
@@ -302,7 +309,30 @@ function createServices({ dataDir, database = null, env = process.env, today = (
     live.close(user.id);
   }
 
+  const demo = createDemo({
+    accounts, ledgerFor, support, removePerson, today,
+    getViews(worker, employers) {
+      const months = (person) => homesView(person).flatMap((home) => record(person, home.id, null, person.lang).months
+        .map((month) => record(person, home.id, month, person.lang)));
+      const certificateViews = accounts.homesFor(worker).flatMap((home) => months(worker).map((page) => page.month)
+        .filter((month, i, all) => all.indexOf(month) === i)
+        .flatMap((month) => {
+          try {
+            return [previewCertificate(worker, home.id, month, worker.lang)];
+          } catch {
+            return []; // nothing to share for that month
+          }
+        }));
+      return {
+        employer: employers.flatMap((person) => [homesView(person), inbox(person, person.lang), ...months(person)]),
+        history: [homesView(worker), ...months(worker)],
+        certificate: [...certificateViews, ...certificates.listFor(worker.id)],
+      };
+    },
+  });
+
   return {
+    demo, demoOn,
     inState, takeJobs, phone, phoneEmployer, limits: createMap(path.join(dataDir, 'limits.json')), deskSessions: createMap(path.join(dataDir, 'desk.json')),
     vault, accounts, support, certificates, live, providers, workerCalls, employerCalls, ledgerFor, supportOn, today, asLang,
     homesView, addHome, acceptInvite, unlink, proposeTerms, termsPrompt, answerTerms, record, inbox, shareEntry,

@@ -325,6 +325,20 @@ function createLedger(file, { today = () => todayIST() } = {}) {
 
     note: (type, home) => append(type, { home }),
 
+    // Only for a new demo person. It builds a full, properly linked history.
+    writeDemo(items) {
+      if (events().length) throw new StoreError('This record is not empty', 409);
+      const list = [];
+      for (const { type, at, ...data } of items) {
+        const event = {
+          seq: list.length + 1, id: crypto.randomUUID(), at, type, ...data, prevHash: list.at(-1)?.hash || GENESIS_HASH,
+        };
+        event.hash = hashEvent(event);
+        list.push(event);
+      }
+      writeJson(file, list);
+    },
+
     verify() {
       try {
         return verifyChain(events());

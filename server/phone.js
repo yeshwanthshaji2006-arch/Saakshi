@@ -22,6 +22,12 @@ const SILENT_DAYS = 2;
 const FINAL_STATUSES = ['completed', 'busy', 'no-answer', 'failed', 'canceled'];
 const KEYS = { 1: { hi: 'हाँ', ta: 'ஆமா', en: 'yes' }, 2: { hi: 'नहीं', ta: 'இல்லை', en: 'no' } };
 
+// Whole days in India since the last change. The real check and the demo both use it.
+function silentDays(last, now = Date.now()) {
+  return last ? (Date.parse(todayIST(now)) - Date.parse(todayIST(Date.parse(last)))) / DAY : 0;
+}
+const isSilent = (last, now) => silentDays(last, now) >= SILENT_DAYS;
+
 function createPhone({ providers, accounts, vault, live, inState, later, savedAs, getCalls, lastEntryAt, safeTime }) {
   const calls = createMap(savedAs('phone-calls.json'), vault); // token -> call
   const recent = createMap(savedAs('phone-recent.json')); // what happened lately -> time
@@ -207,8 +213,7 @@ function createPhone({ providers, accounts, vault, live, inState, later, savedAs
     const tokens = [];
     for (const worker of accounts.workers()) {
       const last = canRing(worker) && lastEntryAt(worker);
-      const silent = last ? (Date.parse(today) - Date.parse(todayIST(Date.parse(last)))) / DAY : 0;
-      if (silent >= SILENT_DAYS && isCheckTime(safeTime(worker) || CHECK_TIME, now) && !seenRecently(`check:${worker.id}:${today}`, DAY)) {
+      if (isSilent(last || null, now) && isCheckTime(safeTime(worker) || CHECK_TIME, now) && !seenRecently(`check:${worker.id}:${today}`, DAY)) {
         try {
           tokens.push(prepare(worker, { kind: 'check' }));
         } catch { /* they were called a moment ago */ }
@@ -220,4 +225,4 @@ function createPhone({ providers, accounts, vault, live, inState, later, savedAs
   return { canRing, prepare, dial, askEmployer, start, answer, status, missedCall, prepareChecks, endCall };
 }
 
-module.exports = { createPhone };
+module.exports = { createPhone, isSilent, SILENT_DAYS };

@@ -188,7 +188,7 @@ export const Voice = (() => {
         isStopped.value = true;
         giveUp();
       };
-      // If it never starts, do not hold up the call. Another Haazri window may be
+      // If it never starts, do not hold up the call. Another Saakshi window may be
       // talking, and Chrome speaks for one window at a time, so wait a few seconds.
       timer = setTimeout(() => {
         isStopped.value = true;
