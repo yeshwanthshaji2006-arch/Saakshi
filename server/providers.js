@@ -8,8 +8,7 @@ const { TASKS, ENTRY_TYPES, StoreError } = require('./store');
 
 const LLM_TIMEOUT_MS = 6000;
 const SARVAM_TIMEOUT_MS = 12000;
-const CALL_WAIT_MS = 60000;
-const CALL_LIFE_MS = 5 * 60 * 1000;
+const TWILIO_TIMEOUT_MS = 12000;
 const SARVAM_URL = 'https://api.sarvam.ai';
 const SPEECH_CODES = { hi: 'hi-IN', ta: 'ta-IN', en: 'en-IN' };
 const SARVAM_VOICES = { hi: 'ritu_hi_customer', ta: 'gokul_ta_narration', en: 'ishita_en_customer' };
@@ -24,16 +23,28 @@ function sarvamProblem(status, code) {
   return 'Sarvam AI has a problem right now.';
 }
 
+// Says what to fix in the Twilio account, without showing any numbers.
+function twilioProblem(status, code) {
+  if (status === 401 || code === 20003) return 'Twilio did not accept the account details. Check TWILIO_AUTH_TOKEN.';
+  if (code === 21219) return 'A Twilio trial can only call verified numbers. Verify this number in Twilio first.';
+  if (code === 21215 || code === 13227) return 'Twilio is not allowed to call India. Turn India on in Voice geographic permissions.';
+  if (code === 21210 || code === 21212) return 'TWILIO_PHONE_NUMBER is not a voice number in this Twilio account.';
+  return `Twilio could not place the call${code ? ` (code ${code})` : ''}. Use the call in the app.`;
+}
+
 function createProviders(env = process.env, fetchFn = fetch) {
   const get = (name, fallback = '') => String(env[name] || '').trim() || fallback;
   const publicUrl = get('PUBLIC_BASE_URL').replace(/\/+$/, '');
-  const allowedNumbers = new Set(get('TWILIO_ALLOWED_NUMBERS').split(',').map((n) => n.replace(/[\s-]/g, '')).filter(Boolean));
-  // Phone calls keep one-time links in memory, so they need a single server.
-  const isHosted = Boolean(get('DATABASE_URL'));
+  // Demo numbers can be called straight away. Other listed people first turn
+  // on calls in their settings.
+  const toNumbers = (text) => text.split(',').map((n) => n.replace(/[\s-]/g, '')).filter(Boolean);
+  const demoNumbers = new Set(toNumbers(`${get('DEMO_WORKER_PHONE')},${get('DEMO_EMPLOYER_PHONE')}`));
+  const allowedNumbers = new Set([...demoNumbers, ...toNumbers(get('TWILIO_ALLOWED_NUMBERS'))]);
+  const twilioNumber = get('TWILIO_PHONE_NUMBER') || get('TWILIO_FROM_NUMBER');
   const has = {
     llm: Boolean(get('LLM_API_KEY')),
     sarvam: Boolean(get('SARVAM_API_KEY')),
-    twilio: !isHosted && ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM_NUMBER'].every((n) => get(n))
+    twilio: Boolean(get('TWILIO_ACCOUNT_SID') && get('TWILIO_AUTH_TOKEN') && twilioNumber)
       && allowedNumbers.size > 0 && /^https:\/\//.test(publicUrl),
   };
 
@@ -41,7 +52,7 @@ function createProviders(env = process.env, fetchFn = fetch) {
     return {
       speech: has.sarvam ? 'Sarvam AI' : 'Browser',
       understanding: has.llm ? 'AI' : 'Rules',
-      phone: has.twilio ? 'Twilio' : 'Simulated',
+      phone: has.twilio ? 'Twilio (real calls)' : 'Simulated (Twilio keys not set)',
     };
   }
 
@@ -130,16 +141,12 @@ function createProviders(env = process.env, fetchFn = fetch) {
   // mobiles on the operator's own list. Short numbers such as 112 never pass.
   const canCall = (number) => has.twilio && /^\+91[6-9]\d{9}$/.test(number) && allowedNumbers.has(number);
 
-  const pendingCalls = new Map(); // one-time token -> who the call is for
-  const lastCall = new Map(); // number -> time
+  const isDemoNumber = (number) => demoNumbers.has(number);
 
-  async function placeCall(number, details) {
+  // Makes the call and returns Twilio's CallSid. Twilio then asks Haazri what
+  // to say at each step, and reports how the call went.
+  async function startCall(number, token) {
     if (!canCall(number)) throw new StoreError('Real phone calls are not set up for this number', 403);
-    if (Date.now() - (lastCall.get(number) || 0) < CALL_WAIT_MS) throw new StoreError('Please wait a minute before another call', 429);
-    lastCall.set(number, Date.now());
-    const token = crypto.randomBytes(16).toString('hex');
-    for (const [key, call] of pendingCalls) if (Date.now() - call.at > CALL_LIFE_MS) pendingCalls.delete(key);
-    pendingCalls.set(token, { ...details, at: Date.now() });
     const sid = get('TWILIO_ACCOUNT_SID');
     let response;
     try {
@@ -147,29 +154,32 @@ function createProviders(env = process.env, fetchFn = fetch) {
         method: 'POST',
         headers: { Authorization: `Basic ${Buffer.from(`${sid}:${get('TWILIO_AUTH_TOKEN')}`).toString('base64')}` },
         body: new URLSearchParams({
-          To: number, From: get('TWILIO_FROM_NUMBER'), Url: `${publicUrl}/twilio/voice?call=${token}`, Method: 'POST',
+          To: number,
+          From: twilioNumber,
+          Url: `${publicUrl}/twilio/voice/start?call=${token}`,
+          Method: 'POST',
+          StatusCallback: `${publicUrl}/twilio/voice/status?call=${token}`,
+          StatusCallbackMethod: 'POST',
+          StatusCallbackEvent: 'completed',
+          Timeout: '30',
         }),
-        signal: AbortSignal.timeout(SARVAM_TIMEOUT_MS),
+        signal: AbortSignal.timeout(TWILIO_TIMEOUT_MS),
       });
     } catch {
-      response = { ok: false, status: 'no reply' };
+      console.warn('Twilio did not respond.');
+      throw new StoreError('Twilio could not be reached. Use the call in the app.', 502);
     }
-    if (!response.ok) {
-      pendingCalls.delete(token);
-      console.warn(`Twilio could not place a call (${response.status}).`);
-      throw new StoreError('The phone call could not be placed', 502);
-    }
-  }
-
-  function takeCall(token) {
-    const call = pendingCalls.get(token);
-    pendingCalls.delete(token);
-    return call && Date.now() - call.at < CALL_LIFE_MS ? call : null;
+    const body = await response.json().catch(() => ({}));
+    if (response.ok) return String(body.sid || '');
+    console.warn(`Twilio refused a call (HTTP ${response.status}, code ${Number(body.code) || 'none'}).`);
+    throw new StoreError(twilioProblem(response.status, Number(body.code)), 502);
   }
 
   // Proves a webhook really came from Twilio.
   function isFromTwilio(req) {
     if (!has.twilio) return false;
+    // A repeated field would change how the request is signed. Twilio never sends one.
+    if (Object.values(req.body || {}).some((value) => typeof value !== 'string')) return false;
     const params = req.body || {};
     const signed = publicUrl + req.originalUrl + Object.keys(params).sort().map((k) => k + params[k]).join('');
     const expected = crypto.createHmac('sha1', get('TWILIO_AUTH_TOKEN')).update(signed, 'utf8').digest();
@@ -177,7 +187,7 @@ function createProviders(env = process.env, fetchFn = fetch) {
     return received.length === expected.length && crypto.timingSafeEqual(received, expected);
   }
 
-  return { has, publicUrl, status, understand, speechToText, textToSpeech, canCall, placeCall, takeCall, isFromTwilio };
+  return { has, publicUrl, status, understand, speechToText, textToSpeech, canCall, isDemoNumber, startCall, isFromTwilio };
 }
 
 const escapeXml = (text) => String(text).replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -187,7 +197,7 @@ function twiml({ lines, lang, next }) {
   const code = SPEECH_CODES[lang];
   const spoken = lines.map((line) => `<Say voice="${TWILIO_VOICES[lang]}" language="${code}">${escapeXml(line.text)}</Say>`).join('');
   const body = next
-    ? `<Gather input="speech" language="${code}" speechTimeout="auto" method="POST" action="${escapeXml(next)}" actionOnEmptyResult="true">${spoken}</Gather>`
+    ? `<Gather input="speech dtmf" numDigits="1" timeout="6" language="${code}" speechTimeout="auto" method="POST" action="${escapeXml(next)}" actionOnEmptyResult="true">${spoken}</Gather>`
     : `${spoken}<Hangup/>`;
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${body}</Response>`;
 }

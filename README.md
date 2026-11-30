@@ -39,7 +39,7 @@ Before publishing, connect a Postgres database, such as Neon, in the same region
 | `SARVAM_API_KEY` | Optional |
 | `SPEECH_DAILY_LIMIT` | Optional. The most Sarvam AI requests allowed in 24 hours, for everyone together. The default is 500 with a database, and no limit without one |
 
-Live screens reconnect about every 5 minutes, because Vercel limits how long a request can run. No host can promise to be always online, and free plans have usage limits. Calls to real phones are off when a database is used.
+Live screens reconnect about every 5 minutes, because Vercel limits how long a request can run. No host can promise to be always online, and free plans have usage limits. Real phone calls work here too. They also need the Twilio settings below.
 
 ## Try it with two people
 
@@ -147,6 +147,7 @@ If your device has no Hindi or Tamil voice, Haazri shows its words on screen. Yo
 | `server/live.js` | Sends live updates using Server-Sent Events |
 | `server/db.js`, `api/index.js`, `vercel.json` | Postgres storage and live messages, for Vercel only |
 | `server/i18n.js` | Almost every line Haazri speaks. The private support lines are in `safety.js` |
+| `server/phone.js` | Real phone calls: worker, employer, missed calls and check-ins |
 | `server/providers.js` | Optional AI, Sarvam AI and Twilio services |
 | `public/js/voice.js` | Listening and speaking. On computers, one microphone connection is shared by the recogniser and the level ring, and stays open for the whole call |
 | `public/js/` | The app, written in plain JavaScript with no build step |
@@ -192,19 +193,33 @@ Every setting is optional. Copy `.env.example` to `.env` to change them, then re
 | `SUPPORT_KEY` | Encrypts private support data. Setting it here keeps the key out of the data folder. If you change or lose it, data already saved cannot be opened. |
 | `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` | Turn on AI understanding. Only the key is needed. The other two default to `https://api.openai.com/v1` and `gpt-4o-mini`. |
 | `SARVAM_API_KEY` | Turns on Sarvam AI speech for signed-in users: `saaras:v4` for listening and `bulbul:v4-flash` for speaking. |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `TWILIO_ALLOWED_NUMBERS` | Turn on real phone calls. All four and `PUBLIC_BASE_URL` are needed. Haazri can call only the listed numbers. |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` | Turn on real phone calls. All three are needed, along with `PUBLIC_BASE_URL` and at least one of the numbers below. |
+| `DEMO_WORKER_PHONE`, `DEMO_EMPLOYER_PHONE`, `TWILIO_ALLOWED_NUMBERS` | The only numbers Haazri may call, such as `+919800000000`. Separate numbers with commas in the last one. Only add people who agreed to be called. |
+| `TASKS_SECRET` | Protects the two-day check-in route. Use a random value with at least 16 characters. |
 | `PORT`, `DATA_DIR` | The port and data folder when running without Docker. The defaults are 3000 and `data/`. |
 
 If AI understanding fails or takes more than 6 seconds, Haazri uses its built-in rules. If Sarvam AI fails, it uses browser speech.
 
-### Use a real keypad phone (optional)
+### Real phone calls (optional)
 
-1. Create the worker's account in the app and add a home. Keypad phones cannot do this step yet.
-2. Set all the Twilio values and `PUBLIC_BASE_URL`, then restart Haazri. List each phone as `+91` followed by its 10 digits.
-3. In Twilio, set your number to send incoming voice calls to `https://your-address/twilio/incoming` with HTTP POST. Allow calls to India.
-4. In the app, each person goes to **Me** and turns on **Haazri may also call my phone**.
+Calls work on any phone, including a basic keypad phone with no internet. People speak, and can also press **1 for yes** or **2 for no**. Without Twilio, calls happen in the app, as before.
 
-When the worker gives a missed call, Haazri declines it and calls back after about 5 seconds. It can also phone the employer when an entry needs a reply and their app is closed. Each number can be called at most once a minute, so a second entry sent within that minute waits in the employer's inbox. Twilio charges may apply.
+1. Set all the Twilio values, `PUBLIC_BASE_URL`, and at least one phone number that Haazri may call. Then restart or redeploy Haazri. The app should show **Phone: Twilio (real calls)**.
+2. In Twilio, turn on calls to India under Voice geographic permissions. Trial accounts can call only verified numbers, play a Twilio message first, and may ask the person to press a key.
+3. Each phone number needs its own Haazri account. One number can have both a worker account and an employer account. Keypad phones cannot create an account, so set it up in the app first. Numbers in `DEMO_WORKER_PHONE` and `DEMO_EMPLOYER_PHONE` can be called straight away. Other listed people must first turn on **Haazri may also call my phone** under **Me**.
+4. The worker taps **Call my phone now**. After they share an entry and the call ends, Haazri calls the employer. So one phone can play both parts. If the worker used the app instead, the employer is called straight away.
+
+- **Entries start private.** Haazri calls the employer only if the worker also says yes to sharing, or chose to always share.
+- **Silence is never a yes.** Haazri asks once more, then ends the call. If the employer does not answer, the entry keeps waiting. The worker can open it later and tap **Phone … to confirm**.
+- **The same code handles every call.** Haazri checks for the private sentence first, then understands the work and reads it back.
+- **Repeated messages are safe.** Each call is tied to Twilio's `CallSid`, and its steps are numbered. With a database, call progress is saved and encrypted, so any server can continue the call. Every `/twilio/*` request must have a valid Twilio signature.
+- **Call logs show only who was called (worker or employer) and the result.** They never include names, numbers or words.
+
+**Missed calls:** in Twilio, set your number's incoming voice webhook to `https://your-address/twilio/voice/incoming` with HTTP POST. Haazri declines the call, then calls the worker's saved number after about 3 seconds. The demo number is in the US, and many Indian prepaid SIMs cannot call it. **In production, the worker would give a missed call to an Indian toll-free or missed-call number, such as one from Exotel or Knowlarity after KYC. In this demo, Haazri calls the worker directly.**
+
+**Check-in after two days:** if there have been no new or changed records for two days, Haazri can make an ordinary call to ask whether there is anything to record. Use a scheduler to send `POST /tasks/silence-check` about every 15 minutes, with `Authorization: Bearer <TASKS_SECRET>`. **Haazri does not set up this scheduler.** The worker is called at most once a day, within 30 minutes of their own safe time or 6 pm. It can call any worker who accepts calls, so getting one does not show who uses private support. Only the worker's own sentence, followed by "yes", can make a practice request. An unanswered call means nothing. To try it without waiting two days, the worker can go to **Me** and tap **Try that call now**.
+
+**There is no box to enter any phone number.** The site is public, so that would let strangers call other people and use your Twilio credit. Haazri can call only listed Indian mobile numbers, with a short limit on repeat calls.
 
 ## Privacy and security
 
@@ -247,7 +262,7 @@ When the worker gives a missed call, Haazri declines it and calls back after abo
 | Ringing, replies and updates between screens | Real and live. A screen must be open to ring. Otherwise, entries wait in the inbox |
 | Voice in the app | Real, using Chrome or optional Sarvam AI. With Sarvam AI on a computer, Chrome shows live words and Sarvam AI gives the final ones. On phones, Sarvam AI's words appear after you stop speaking. Chrome's real recogniser was tested with computer-made English speech, not a microphone or real people. Hindi and Tamil were tested only with scripted words |
 | Missed call in the app | The server really rings the same screen back, but it is not a phone network call |
-| Calls to real phones | Built with Twilio and tested only with a stand-in, never with a live account. Off unless set up |
+| Calls to real phones | Built with Twilio. All steps were tested with a stand-in, including across two servers. They have not yet been tested on a live phone call. Off unless set up |
 | AI understanding and Sarvam AI | Built and off unless set up. Both were tested with stand-ins, never with live accounts |
 | Private support | Practice only. No real help is sent |
 

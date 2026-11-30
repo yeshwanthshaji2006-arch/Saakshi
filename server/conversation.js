@@ -57,7 +57,7 @@ function createSessions(sessions = new Map()) {
 function createWorkerCalls({ getContext, understand = async () => null, today = () => todayIST(), savedCalls }) {
   const sessions = createSessions(savedCalls);
 
-  function start(userId, { lang, entryId } = {}) {
+  function start(userId, { lang, entryId, isCheckIn = false } = {}) {
     const { user, homes, ledger } = getContext(userId);
     const session = sessions.add(userId, {
       lang: lang || user.lang,
@@ -81,6 +81,11 @@ function createWorkerCalls({ getContext, understand = async () => null, today = 
       Object.assign(session, { entryId, stage: 'change', draft: { type: entryType, home, task, hours, amount, paid, date } });
       sessions.save(session);
       return reply(session, [say('ask_change', session.lang)]);
+    }
+    if (isCheckIn) {
+      session.stage = 'more';
+      sessions.save(session);
+      return reply(session, [say('check_in', session.lang, { name: user.name })]);
     }
     return reply(session, [say('greeting', session.lang, { name: user.name })]);
   }

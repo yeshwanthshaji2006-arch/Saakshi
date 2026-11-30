@@ -13,7 +13,7 @@
   },
   "rewrites": [
     {
-      "source": "/(api|twilio)/(.*)",
+      "source": "/(api|twilio|tasks)/(.*)",
       "destination": "/api/index"
     },
     {

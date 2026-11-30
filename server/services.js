@@ -10,6 +10,7 @@ const { createCertificates } = require('./certificates');
 const { createLive } = require('./live');
 const { createWorkerCalls, createEmployerCalls } = require('./conversation');
 const { createProviders } = require('./providers');
+const { createPhone } = require('./phone');
 const { sentenceProblem } = require('./safety');
 const { classifyReply } = require('./parser');
 const { say, asLang } = require('./i18n');
@@ -34,6 +35,14 @@ function createServices({ dataDir, database = null, env = process.env, today = (
   const live = createLive({ database });
   // Everything that reads or saves data runs inside this.
   const inState = database ? database.run : async (action) => action();
+  // Slow work, such as dialling, that must wait until an action is saved.
+  let jobs = [];
+  const later = (job) => { jobs.push(job); };
+  const takeJobs = () => {
+    const list = jobs;
+    jobs = [];
+    return list;
+  };
   const providers = createProviders(env, fetchFn);
   const supportOn = String(env.SUPPORT_SIGNAL || 'practice').toLowerCase() !== 'off';
 
@@ -55,11 +64,7 @@ function createServices({ dataDir, database = null, env = process.env, today = (
     live.send(worker.id, { type: 'changed' });
     if (!home.employerId) return;
     live.send(home.employerId, { type: 'ring', entryId: entry.entryId });
-    const employer = accounts.getUser(home.employerId);
-    // Phone the employer only if they asked for calls and have no screen open.
-    if (!live.isOnline(employer.id) && employer.phoneCalls && providers.canCall(employer.phone)) {
-      providers.placeCall(employer.phone, { kind: 'employer', userId: employer.id, entryId: entry.entryId }).catch(() => {});
-    }
+    phone.askEmployer(worker, accounts.getUser(home.employerId), entry.entryId);
   }
 
   function onReply(home, entry) {
@@ -124,11 +129,41 @@ function createServices({ dataDir, database = null, env = process.env, today = (
     savedCalls: createMap(path.join(dataDir, 'employer-calls.json'), vault), getEntry: getEmployerEntry, today,
   });
 
+  const phone = createPhone({
+    providers, accounts, vault, live, inState, later,
+    savedAs: (name) => path.join(dataDir, name),
+    getCalls: () => ({ workerCalls, employerCalls }),
+    lastEntryAt(worker) {
+      if (!accounts.homesFor(worker).length) return null;
+      return ledgerFor(worker.id).events().at(-1)?.at || null;
+    },
+    safeTime(worker) {
+      try {
+        return (supportOn && support.profile(worker.id)?.time) || null;
+      } catch {
+        return null; // the support file cannot be opened, so use the usual time
+      }
+    },
+  });
+
+  // Lets a worker phone their employer about one entry that is still waiting.
+  function phoneEmployer(user, entryId) {
+    const entry = ledgerFor(user.id).get(entryId);
+    const home = accounts.getHome(user, entry.home);
+    const employer = home.employerId && accounts.getUser(home.employerId);
+    if (entry.status !== 'recorded') throw new StoreError('This entry is not waiting for a reply', 409);
+    if (!phone.canRing(employer)) throw new StoreError('This employer does not accept phone calls', 403);
+    return phone.prepare(employer, { kind: 'employer', entryId });
+  }
+
   // ---- Homes, terms and records ----
 
   function homesView(user) {
-    return accounts.homesFor(user).map((home) => views.homeView({
-      home, role: user.role, people: peopleIn(home), ledger: ledgerFor(home.workerId), month: monthOf(today()),
+    return accounts.homesFor(user).map((home) => ({
+      ...views.homeView({
+        home, role: user.role, people: peopleIn(home), ledger: ledgerFor(home.workerId), month: monthOf(today()),
+      }),
+      ...(user.role === 'worker' && { canPhone: Boolean(home.employerId) && phone.canRing(accounts.getUser(home.employerId)) }),
     }));
   }
 
@@ -268,7 +303,7 @@ function createServices({ dataDir, database = null, env = process.env, today = (
   }
 
   return {
-    inState, limits: createMap(path.join(dataDir, 'limits.json')), deskSessions: createMap(path.join(dataDir, 'desk.json')),
+    inState, takeJobs, phone, phoneEmployer, limits: createMap(path.join(dataDir, 'limits.json')), deskSessions: createMap(path.join(dataDir, 'desk.json')),
     vault, accounts, support, certificates, live, providers, workerCalls, employerCalls, ledgerFor, supportOn, today, asLang,
     homesView, addHome, acceptInvite, unlink, proposeTerms, termsPrompt, answerTerms, record, inbox, shareEntry,
     previewCertificate, createCertificate, verifyCertificate, setSupport, clearSupport, deleteAccount, nameOf,

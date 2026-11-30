@@ -104,6 +104,7 @@ function summary({ pay, homeName, month }, lang) {
 
 const LINES = {
   greeting: ({ name }, l) => ({ hi: `नमस्ते ${name}। अपने काम के बारे में बताइए।`, ta: `வணக்கம் ${name}. உங்கள் வேலையைப் பற்றிச் சொல்லுங்கள்.`, en: `Hello ${name}. Please tell me about your work.` }[l]),
+  check_in: ({ name }, l) => ({ hi: `नमस्ते ${name}। दो दिन से कोई एंट्री नहीं है। क्या कुछ लिखना है?`, ta: `வணக்கம் ${name}. இரண்டு நாட்களாகப் பதிவு இல்லை. ஏதாவது எழுத வேண்டுமா?`, en: `Hello ${name}. There have been no entries for two days. Is there anything to record?` }[l]),
   no_homes: { hi: 'पहले ऐप में अपना एक काम का घर जोड़िए।', ta: 'முதலில் செயலியில் நீங்கள் வேலை செய்யும் வீட்டைச் சேருங்கள்.', en: 'First, add a home you work at in the app.' },
   ask_work: { hi: 'अपने काम के बारे में बताइए।', ta: 'உங்கள் வேலையைப் பற்றிச் சொல்லுங்கள்.', en: 'Please tell me about your work.' },
   ask_type: { hi: 'क्या लिखना है? काम, छुट्टी, एडवांस या तनख्वाह?', ta: 'எதை எழுத வேண்டும்? வேலை, விடுப்பு, முன்பணம் அல்லது சம்பளம்?', en: 'What should I write: work, leave, an advance or salary?' },

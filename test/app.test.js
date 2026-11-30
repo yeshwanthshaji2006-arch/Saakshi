@@ -111,13 +111,14 @@ test('app: starts with no keys, no accounts and no made-up records', () => withA
   assert.match(await (await fetch(base)).text(), /Haazri/);
   const { api } = client();
   assert.deepEqual((await api('/healthz')).data, { ok: true });
-  assert.deepEqual((await api('/api/status')).data.providers, { speech: 'Browser', understanding: 'Rules', phone: 'Simulated' });
+  assert.deepEqual((await api('/api/status')).data.providers, { speech: 'Browser', understanding: 'Rules', phone: 'Simulated (Twilio keys not set)' });
   assert.deepEqual(fs.readdirSync(dataDir), ['keys'], 'only the security keys exist at first');
   for (const url of ['/api/me', '/api/events', '/api/inbox', '/api/homes/x/record', '/api/desk/requests', '/api/certificates']) {
     assert.equal((await api(url)).status, 401, url);
   }
   assert.equal((await api('/api/tts', { text: 'hello' })).status, 401);
-  assert.equal((await fetch(`${base}/twilio/incoming`, { method: 'POST' })).status, 403);
+  assert.equal((await fetch(`${base}/twilio/voice/incoming`, { method: 'POST' })).status, 403);
+  assert.equal((await fetch(`${base}/tasks/silence-check`, { method: 'POST' })).status, 401);
 }));
 
 test('app: the public try-it box gives a real result and saves nothing', () => withApp(async ({ client, dataDir }) => {
@@ -487,46 +488,4 @@ test('speech: Sarvam AI gets the right request, and each problem has a clear mes
   assert.ok(!logged.join().includes('secret-key') && !logged.join().includes('private detail'));
 });
 
-test('phone: a missed call is declined, called back, and runs the whole call', async () => {
-  const placed = [];
-  const number = String(phones + 1); // the first person made below
-  const env = {
-    TWILIO_ACCOUNT_SID: 'AC1',
-    TWILIO_AUTH_TOKEN: 'token',
-    TWILIO_FROM_NUMBER: '+15550000000',
-    TWILIO_ALLOWED_NUMBERS: `+91${number}`,
-    PUBLIC_BASE_URL: 'https://haazri.example/',
-  };
-  const fetchFn = async (url, { body }) => { placed.push(Object.fromEntries(body)); return { ok: true }; };
-  await withApp(async ({ pair, base }) => {
-    const { worker, employer, home } = await pair('hi');
-    const post = async (url, params) => {
-      const signed = `https://haazri.example${url}${Object.keys(params).sort().map((k) => k + params[k]).join('')}`;
-      const signature = crypto.createHmac('sha1', 'token').update(signed).digest('base64');
-      const response = await fetch(base + url, {
-        method: 'POST', headers: { 'X-Twilio-Signature': signature }, body: new URLSearchParams(params),
-      });
-      return response.text();
-    };
-    assert.equal((await fetch(`${base}/twilio/incoming`, { method: 'POST', body: new URLSearchParams({ From: '1' }) })).status, 403);
-    assert.equal((await worker.api('/api/call/missed', { phone: true })).status, 403, 'phone calls are off until turned on');
-    await worker.api('/api/me/settings', { phoneCalls: true });
-    await employer.api('/api/me/settings', { phoneCalls: true });
-
-    assert.match(await post('/twilio/incoming', { From: `+91${number}` }), /<Reject/);
-    for (let i = 0; i < 300 && !placed.length; i += 1) await new Promise((resolve) => { setTimeout(resolve, 25); });
-    assert.equal(placed[0].To, `+91${number}`);
-    assert.equal((await worker.api('/api/call/missed', { phone: true })).status, 429, 'no repeat call within a minute');
-
-    const link = new URL(placed[0].Url);
-    let xml = await post(link.pathname + link.search, { CallSid: 'CA1' });
-    assert.match(xml, /<Gather input="speech" language="hi-IN"/);
-    for (const SpeechResult of ['खाना बनाया डेढ़ घंटा', 'हाँ', 'हाँ']) {
-      xml = await post(xml.match(/action="([^"]+)"/)[1].replace(/&#38;/g, '&'), { CallSid: 'CA1', SpeechResult });
-    }
-    assert.match(xml, /<Hangup\/>/);
-    assert.equal((await record(employer, home)).entries[0].status, 'recorded');
-    assert.equal(placed.length, 1, 'a number that is not on the allowed list is never called');
-    assert.match(await post(link.pathname + link.search, { CallSid: 'CA2' }), /<Hangup\/>/, 'a call link works once');
-  }, { env, fetchFn });
-});
+require('./phone.test')({ withApp, record, PIN, SAFETY, nextPhone: () => String(phones + 1) });

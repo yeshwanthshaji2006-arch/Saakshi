@@ -129,6 +129,8 @@ function createAccounts(file) {
     return user ? publicUser(user) : null;
   }
 
+  const workers = () => load().users.filter((u) => u.role === 'worker').map(publicUser);
+
   const updateUser = (id, changes) => publicUser(change((data) => (
     Object.assign(data.users.find((u) => u.id === id), changes)
   )));
@@ -218,7 +220,7 @@ function createAccounts(file) {
   }
 
   return {
-    signUp, signIn, confirmPin, startSession, userForToken, endSession, getUser, workerByPhone, updateUser, removeUser,
+    signUp, signIn, confirmPin, startSession, userForToken, endSession, getUser, workers, workerByPhone, updateUser, removeUser,
     homesFor, getHome, addHome, setSharing, createInvite, findInvite, acceptInvite, unlink,
   };
 }

@@ -54,9 +54,9 @@ function termsLine(terms) {
 
 // ---- Worker: call ----
 
-export async function giveMissedCall(phone = false) {
+export async function giveMissedCall(phone = false, check = false) {
   Voice.unlock();
-  const { mode } = await api('call/missed', { device, phone });
+  const { mode } = await api('call/missed', { device, phone, check });
   toast(t(mode === 'phone' ? 'phone_ringing' : 'calling_back'));
   if (mode === 'app') expectCall();
 }
@@ -90,7 +90,7 @@ async function workerHome() {
         el('p', {}, t('call_text')),
         el('button', { type: 'button', class: 'call-button', onclick: action(() => giveMissedCall()) },
           icon('phone'), el('span', {}, t('missed_call'))),
-        state.canPhone && state.user.phoneCalls && button(t('ring_phone'), 'ghost', action(() => giveMissedCall(true)), 'keypad')),
+        state.canPhone && button(t('ring_phone'), 'ghost', action(() => giveMissedCall(true)), 'keypad')),
       el('section', { class: 'panel' },
         el('h2', {}, t('today')),
         today.length
@@ -149,6 +149,10 @@ function showEntry(entry, home) {
         close();
         startWorkerCall(entry.entryId);
       }), 'mic'),
+      isWorker() && entry.status === 'recorded' && home.canPhone && button(t('phone_employer', { name: home.title }), 'primary', action(async () => {
+        await api(`entries/${entry.entryId}/phone`, {});
+        toast(t('phone_calling', { name: home.title }), 'good');
+      }), 'phone'),
       !isWorker() && entry.status === 'recorded' && button(t('listen_answer'), 'primary', reply(async () => {
         close();
         answerEntry(entry.entryId, home.title);
@@ -437,7 +441,10 @@ async function meScreen() {
         }, name))),
         state.canPhone && el('label', { class: 'check' },
           el('input', { type: 'checkbox', checked: user.phoneCalls, onchange: action((event) => api('me/settings', { phoneCalls: event.target.checked }).then(refreshApp)) }),
-          el('span', {}, t('phone_calls')))),
+          el('span', {}, t('phone_calls'))),
+        state.canPhone && isWorker() && [el('p', { class: 'muted' }, t('check_text')),
+          button(t('check_call'), 'quiet', action(() => giveMissedCall(true, true)), 'phone')],
+        state.canPhone && el('p', { class: 'note' }, t('phone_note'))),
       isWorker() && el('section', { class: 'panel' }, el('h2', {}, t('my_certificates')),
         certificates.length ? el('ul', { class: 'plain-list' }, certificates.map(certificateRow)) : el('p', { class: 'muted' }, t('no_certificates'))),
       isWorker() && state.status.supportOn && el('section', { class: 'panel' }, el('h2', {}, t('support')),

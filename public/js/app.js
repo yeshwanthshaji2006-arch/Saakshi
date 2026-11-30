@@ -93,6 +93,10 @@ function onMessage(message) {
     if (message.device === device && callTimer) ringForWorker();
     return;
   }
+  if (message.type === 'phone') {
+    toast(t('phone_failed'), 'bad');
+    return;
+  }
   refresh();
   if (message.type === 'ring') ringForEntry(message.entryId).catch((error) => toast(error.message, 'bad'));
   if (message.type === 'terms' && message.by !== state.user.role) toast(t('new_terms'));

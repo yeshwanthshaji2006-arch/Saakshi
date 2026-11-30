@@ -7,10 +7,10 @@ const multer = require('multer');
 const QRCode = require('qrcode');
 const { createServices } = require('./services');
 const { StoreError, sha256 } = require('./store');
-const { twiml, rejectCall } = require('./providers');
+const { rejectCall } = require('./providers');
 const { runSystemCheck } = require('./selfcheck');
 const { parse } = require('./parser');
-const { asLang, say, describe } = require('./i18n');
+const { asLang, describe } = require('./i18n');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const COOKIE = 'haazri';
@@ -18,7 +18,7 @@ const DESK_COOKIE = 'haazri_desk';
 const MONTH_SECONDS = 30 * 24 * 60 * 60;
 const DESK_MS = 8 * 60 * 60 * 1000;
 const CALLBACK_DELAY_MS = 2000;
-const PHONE_CALLBACK_DELAY_MS = 5000;
+const PHONE_CALLBACK_DELAY_MS = 3000;
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; "
     + "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
@@ -59,7 +59,7 @@ const after = (action) => new After(action);
 // `background` keeps a hosted server awake until a short task finishes.
 function createApp({ background = (task) => task, ...options }) {
   const haazri = createServices(options);
-  const { accounts, live, providers, workerCalls, employerCalls, certificates, support, vault, inState, deskSessions } = haazri;
+  const { accounts, live, providers, workerCalls, employerCalls, certificates, support, vault, inState, deskSessions, phone: calls } = haazri;
   const limit = createLimiter(haazri.limits);
   const env = options.env || process.env;
   const isHosted = Boolean(options.database);
@@ -72,7 +72,7 @@ function createApp({ background = (task) => task, ...options }) {
   app.set('trust proxy', isHosted && env.VERCEL ? true : 'loopback, linklocal, uniquelocal');
   app.use((req, res, next) => {
     res.set(SECURITY_HEADERS);
-    if (/^\/(api|twilio)\//.test(req.path)) res.set('Cache-Control', 'no-store');
+    if (/^\/(api|twilio|tasks)\//.test(req.path)) res.set('Cache-Control', 'no-store');
     next();
   });
   app.use(express.json({ limit: '20kb' }));
@@ -81,7 +81,15 @@ function createApp({ background = (task) => task, ...options }) {
   // So nobody is told something was saved unless it really was.
   const route = (handler) => async (req, res, next) => {
     try {
-      let result = await inState(() => handler(req, res));
+      let jobs = [];
+      let result = await inState(async () => {
+        try {
+          return await handler(req, res);
+        } finally {
+          jobs = haazri.takeJobs();
+        }
+      });
+      jobs.forEach((job) => background(job()));
       if (result instanceof After) result = await result.action();
       if (!res.headersSent) res.json(result ?? { ok: true });
     } catch (error) {
@@ -242,6 +250,14 @@ function createApp({ background = (task) => task, ...options }) {
   app.get('/api/inbox', signedIn('employer', (user, req) => haazri.inbox(user, asLang(req.query.lang))));
   app.post('/api/entries/:entry/share', signedIn('worker', (user, req) => haazri.shareEntry(user, req.params.entry)));
 
+  app.post('/api/entries/:entry/phone', signedIn('worker', (user, req) => {
+    const token = haazri.phoneEmployer(user, req.params.entry);
+    return after(async () => {
+      await calls.dial(token);
+      return { ok: true };
+    });
+  }));
+
   // ---- Calls ----
 
   // A missed call. Haazri rings back, on a real phone when that is set up, or
@@ -249,9 +265,11 @@ function createApp({ background = (task) => task, ...options }) {
   app.post('/api/call/missed', signedIn('worker', async (user, req) => {
     limit(`missed:${user.id}`, 20, MINUTE);
     if (bodyOf(req).phone === true) {
-      if (!user.phoneCalls) throw new StoreError('Turn on phone calls in your settings first', 403);
-      await providers.placeCall(user.phone, { kind: 'worker', userId: user.id });
-      return { mode: 'phone' };
+      const token = calls.prepare(user, { kind: bodyOf(req).check === true ? 'check' : 'worker' });
+      return after(async () => {
+        await calls.dial(token);
+        return { mode: 'phone' };
+      });
     }
     const device = String(bodyOf(req).device || '').slice(0, 40);
     return after(() => {
@@ -379,52 +397,65 @@ function createApp({ background = (task) => task, ...options }) {
   const phone = express.Router();
   phone.use(express.urlencoded({ extended: false, limit: '20kb' }));
   phone.use((req, res, next) => {
-    if (providers.isFromTwilio(req)) next();
-    else res.status(403).send('Forbidden');
+    if (providers.isFromTwilio(req)) {
+      next();
+      return;
+    }
+    // Setting names only. This shows if a host changed the signed address.
+    if (providers.has.twilio) console.warn(`Refused an unsigned phone request. Query fields: ${Object.keys(req.query).join(', ') || 'none'}`);
+    res.status(403).send('Forbidden');
   });
 
-  const sendCall = (res, result, kind, lang) => {
-    const next = result.done ? null : `/twilio/turn?kind=${kind}&lang=${lang}&session=${result.sessionId}`;
-    res.type('text/xml').send(twiml({ lines: result.lines, lang, next }));
+  const sendXml = (res, xml) => after(() => { res.type('text/xml').send(xml); });
+  const textOf = (value) => (typeof value === 'string' ? value : '');
+  // Without a database, steps of a call could overlap. Handle them in order.
+  let lastStep = Promise.resolve();
+  const inOrder = (step) => {
+    const result = lastStep.then(step);
+    lastStep = result.catch(() => {});
+    return result;
   };
 
-  // A real missed call. Haazri declines it, then calls the saved number back.
-  phone.post('/incoming', route((req, res) => {
-    const worker = accounts.workerByPhone(String(req.body.From || ''));
-    if (worker?.phoneCalls) {
-      setTimeout(() => {
-        providers.placeCall(worker.phone, { kind: 'worker', userId: worker.id }).catch(() => {});
-      }, PHONE_CALLBACK_DELAY_MS);
-    }
-    res.type('text/xml').send(rejectCall());
+  // A real missed call. Haazri declines it, so it costs the caller nothing,
+  // then calls back.
+  phone.post('/voice/incoming', route((req, res) => {
+    const token = calls.missedCall(textOf(req.body.CallSid), textOf(req.body.From));
+    return after(() => {
+      if (token) background(wait(PHONE_CALLBACK_DELAY_MS).then(() => calls.dial(token)).catch(() => {}));
+      res.type('text/xml').send(rejectCall());
+    });
   }));
 
-  phone.post('/voice', route((req, res) => {
-    const call = providers.takeCall(String(req.query.call || ''));
-    const user = call && accounts.getUser(call.userId);
-    const lang = asLang(user?.lang);
-    let result = { done: true, lines: [say('goodbye', lang)] };
-    try {
-      if (user && call.kind === 'worker') result = workerCalls.start(user.id, { lang });
-      else if (user) result = employerCalls.start(user.id, { lang, entryId: call.entryId });
-    } catch { /* the entry was answered or removed before the phone was picked up */ }
-    sendCall(res, result, call?.kind, lang);
-  }));
+  phone.post('/voice/start', route((req, res) => inOrder(() => (
+    sendXml(res, calls.start(textOf(req.query.call), textOf(req.body.CallSid)))))));
 
-  phone.post('/turn', route(async (req, res) => {
-    const lang = asLang(req.query.lang);
-    const kind = req.query.kind === 'employer' ? 'employer' : 'worker';
-    const calls = kind === 'employer' ? employerCalls : workerCalls;
-    const session = String(req.query.session || '');
-    let result;
-    try {
-      result = await calls.turn(calls.owner(session), session, req.body.SpeechResult);
-    } catch {
-      result = { done: true, lines: [say(kind === 'employer' ? 'employer_none' : 'not_saved', lang)] };
-    }
-    sendCall(res, result, kind, lang);
-  }));
+  // The worker's and the employer's answers.
+  for (const name of ['entry', 'reply']) {
+    phone.post(`/voice/${name}`, route((req, res) => inOrder(async () => sendXml(res, await calls.answer(
+      textOf(req.query.call), textOf(req.body.CallSid), textOf(req.query.step),
+      { speech: textOf(req.body.SpeechResult), digits: textOf(req.body.Digits) },
+    )))));
+  }
+
+  phone.post('/voice/status', route((req) => inOrder(() => {
+    calls.status(textOf(req.query.call), textOf(req.body.CallSid), textOf(req.body.CallStatus));
+  })));
   app.use('/twilio', phone);
+
+  // A scheduler calls this about every 15 minutes, with TASKS_SECRET. Calls
+  // are made here, because a hosted server has no timer that always runs.
+  app.post('/tasks/silence-check', route((req) => {
+    limit(`tasks:${req.ip}`, 30, 15 * MINUTE);
+    const secret = String(env.TASKS_SECRET || '').trim();
+    const given = String(req.get('Authorization') || '');
+    const matches = crypto.timingSafeEqual(Buffer.from(sha256(given), 'hex'), Buffer.from(sha256(`Bearer ${secret}`), 'hex'));
+    if (secret.length < 16 || !matches) throw new StoreError('Not allowed', 401);
+    const tokens = calls.prepareChecks();
+    return after(async () => {
+      const results = await Promise.allSettled(tokens.map((token) => calls.dial(token)));
+      return { calls: results.filter((r) => r.status === 'fulfilled').length };
+    });
+  }));
 
   app.use(express.static(PUBLIC_DIR));
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));
