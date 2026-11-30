@@ -2,11 +2,17 @@
 
 **Her work, witnessed. Her voice, heard.**
 
-Saakshi is a voice work record for household workers in India.
-A worker says what they did, in Hindi, Tamil or English, in the app or, with Twilio set up, on any phone. If they choose, their employer can confirm or dispute it by voice.
-Both people agree the pay and see the same balance. The worker can share a certificate that anyone can check.
+**No internet. No app. No cloud account for the worker. One phone call, even from a basic keypad mobile.**
 
-**Live demo:** https://saakshi-app.vercel.app
+Saakshi is a voice work record for household workers in India: cooks, cleaners, nannies and caregivers.
+A worker says what she did, in Hindi, Tamil or English, on any phone or in the app. Saakshi reads it back, and she says yes or no. If she chooses, her employer confirms or disputes it by voice. **Silence never counts as yes.**
+Both people agree the pay and see the same balance. Every entry is chained with SHA-256, and the worker can share a signed certificate that anyone can check by QR code.
+
+| | |
+| --- | --- |
+| **Live app** | https://saakshi-app.vercel.app (tap **Demo** to try it with made-up people) |
+| **Demo video** | https://www.youtube.com/watch?v=IVybXdK6xyM |
+| **Run locally** | `docker compose up --build`, then open http://localhost:3000. No keys needed |
 
 ![Monthly record: days worked, leave, advance and the amount due](docs/record.png)
 
@@ -15,6 +21,40 @@ Both people agree the pay and see the same balance. The worker can share a certi
 | ![Call screen with a large call button](docs/home.png) | ![A call shown as chat bubbles](docs/call.png) | ![Employer screen with Yes and No buttons](docs/employer.png) | ![A certificate shown as verified](docs/verify.png) |
 
 *These screenshots use the made-up demo data.*
+
+## The problem
+
+- Worldwide, **66.5 million domestic workers (83.1%) are in informal employment** ([ILO, 2025](https://www.ilo.org/node/747726)). In one analysis of urban women domestic workers in India, **96% had no written contract** and **88.3% had no paid leave** ([ICRW annex](https://www.icrw.org/wp-content/uploads/2022/02/ICRW_annex_final.pdf)).
+- A worker like Sunita, a cook in Pune, works in two or three homes. She has **no proof** of the days she worked, her leave, her advances or the pay she is owed. A dispute is her word against the employer's.
+- Many workers have **a keypad phone**, little data and difficulty reading. Text-based apps do not work for first-time users with low literacy ([Microsoft Research](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/ToCHI2711_Medhi.pdf)).
+- If she is unsafe at work, she often has **no private way to ask for help**, because someone may be listening or checking her phone.
+
+## The solution: one daily call
+
+| Step | What happens |
+| --- | --- |
+| 1. Missed call | The worker gives a missed call. Saakshi rings her back, so she pays nothing. |
+| 2. Speak | She says her work: *"Cooking, two hours, today, at Mrs Joshi's."* Saakshi asks only for what is missing. |
+| 3. Read-back | Saakshi reads it back. She says **yes** to save it or **no** to change it. On a phone she can also press **1 for yes** or **2 for no**. |
+| 4. Employer confirms | Only if she agrees, the employer hears a short summary and says yes or no. **Silence is never a yes.** |
+| 5. Pay worked out | Plain code (never AI) works out days, paid leave, advances and the **amount due**. |
+| 6. Tamper-evident record | Every change is added to a **SHA-256 hash chain**. The built-in tamper test shows an edited amount being caught at that exact record. |
+| 7. Work certificate | For a new job or a rental: signed with **Ed25519**, checkable by **QR code**, valid for 90 days, cancellable. It never shows pay, hours, private entries or spoken words. |
+| 8. Private support (practice) | She can set her own sentence, e.g. *"I will clean the steel boxes tomorrow."* Saakshi only asks *"Same time tomorrow as well?"* To anyone nearby it sounds like work. |
+| 9. Two-day check-in | If nothing is recorded for two days, Saakshi makes an ordinary call to check in. |
+
+**Who it is for:** domestic workers first; employers who want a fair record with no app; domestic workers' groups and NGOs who help settle disputes; new employers and landlords who want proof of work they can check.
+
+## Launch plan, dependencies and risks
+
+| Area | Plan |
+| --- | --- |
+| Phone number | Move from the US Twilio demo number to an Indian toll-free or missed-call number (Exotel or Knowlarity, after KYC), so workers on prepaid SIMs can reach it. |
+| Pilot | Test with 5–10 workers and 5 employers through a domestic workers' group, then one city. |
+| Speech | Sarvam AI for Indian languages, with the browser as a fallback. Every entry is read back before saving. Record 50+ real entries to measure errors. |
+| Employers refusing | Entries start private and stay visible as waiting or disputed. Nothing is silently dropped. |
+| Private support | Practice only today. Build it with trained counsellors and worker groups, or remove it. |
+| Cost | Free for workers. Calls paid by employers, agencies, NGOs or CSR grants. |
 
 ## How to run
 
@@ -294,7 +334,7 @@ The demo number is in the US, and many Indian prepaid SIMs cannot call it. **In 
 | Ringing, replies and updates between screens | Real and live. A screen must be open to ring. Otherwise, entries wait in the inbox |
 | Voice in the app | Real, using Chrome or optional Sarvam AI. With Sarvam AI on a computer, Chrome shows live words and Sarvam AI gives the final ones. On phones, Sarvam AI's words appear after you stop speaking. Chrome's real recogniser was tested with computer-made English speech, not a microphone or real people. Hindi and Tamil were tested only with scripted words |
 | Missed call in the app | The server really rings the same screen back, but it is not a phone network call |
-| Calls to real phones | Built with Twilio. All steps were tested with a stand-in, including across two servers. They have not yet been tested on a live phone call. Off unless set up |
+| Calls to real phones | Built with Twilio and working on the live app, including keypad phones. All steps were also tested with a stand-in, including across two servers. Off unless set up |
 | AI understanding and Sarvam AI | Built and off unless set up. Both were tested with stand-ins, never with live accounts |
 | Private support | Practice only. No real help is sent |
 
