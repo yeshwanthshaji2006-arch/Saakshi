@@ -56,12 +56,14 @@ function refresh() {
   refreshing = (async () => {
     do {
       refreshAgain = false;
+      if (state.isSwitching) break;
+      const userId = state.user?.id;
       try {
         await loadMe();
         drawTabs();
         await drawScreen();
       } catch (error) {
-        if (state.user) toast(error.message, 'bad');
+        if (state.user?.id === userId && !state.isSwitching) toast(error.message, 'bad');
       }
     } while (refreshAgain && state.user);
     refreshing = null;
@@ -119,8 +121,9 @@ function connect() {
     showLive();
     // The server refused, so find out whether this person is still signed in.
     if (events?.readyState === EventSource.CLOSED && state.user) {
+      const broken = events;
       setTimeout(() => {
-        if (!state.user) return;
+        if (!state.user || state.isSwitching || events !== broken) return;
         api('me').then(connect, () => { if (state.user) setTimeout(connect, 4000); });
       }, 1000);
     }
@@ -132,6 +135,26 @@ async function enterApp({ view = 'home', ...place } = {}) {
   await loadMe();
   saveLang(state.user.lang);
   openApp(view, place);
+}
+
+// Changes account with everything from the old one stopped first, so none of
+// its requests can arrive after the change. If it fails, the old one resumes.
+async function switchAccount(change) {
+  state.isSwitching = true;
+  events?.close();
+  events = null;
+  Voice.stopAll();
+  clearTimeout(callTimer);
+  callTimer = null;
+  while (refreshing) await refreshing;
+  try {
+    return await change();
+  } catch (error) {
+    if (state.user) connect();
+    throw error;
+  } finally {
+    state.isSwitching = false;
+  }
 }
 
 function openApp(view = 'home', place = {}) {
@@ -170,7 +193,7 @@ async function start() {
 
   const [status] = await Promise.all([api('status').catch(() => null), readInviteLink()]);
   if (status) state.status = status;
-  setupDemo({ enterApp, expectCall });
+  setupDemo({ enterApp, switchAccount, expectCall });
   Voice.setup({
     sarvam: false, // turned on after signing in, because it needs an account
     notice(key, detail = '') {

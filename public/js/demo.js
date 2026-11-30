@@ -5,12 +5,13 @@ import { state, device, el, icon, button, api, action, sheet, confirmSheet, toas
 import { closeCall } from './call.js';
 
 let enterApp = () => {};
+let switchAccount = (change) => change();
 let expectCall = () => {};
 
 const PEOPLE = [['worker', 'Sunita (worker)', 'person'], ['joshi', 'Mrs Joshi', 'home'], ['sharma', 'Mrs Sharma', 'home']];
 
 async function load(url, close) {
-  const { home, month } = await api(url, { lang: state.lang || 'en' });
+  const { home, month } = await switchAccount(() => api(url, { lang: state.lang || 'en' }));
   close();
   await enterApp({ view: 'record', recordHome: home, recordMonth: month });
   toast(url === 'demo/reset' ? 'The demo has been reset.' : 'Demo loaded. You are now Sunita.', 'good');
@@ -80,7 +81,7 @@ function openPanel() {
         type: 'button',
         'aria-pressed': String(id === part),
         onclick: action(async () => {
-          await api('demo/switch', { part: id });
+          await switchAccount(() => api('demo/switch', { part: id }));
           close();
           await enterApp({ view: 'home' });
         }),
@@ -97,13 +98,13 @@ function openPanel() {
       'Practice private support is on for Sunita. In a call, say your work, then: ', el('strong', { lang: state.user.lang }, `“${state.demo.sentence}”`),
       ' Nobody is alerted, and no real help is sent.')),
     isDemo && button('Leave the demo', 'text-danger', action(async () => {
-      await api('demo/leave', {});
+      await switchAccount(() => api('demo/leave', {}));
       window.location.reload();
     }), 'exit'));
 }
 
 export function setupDemo(options) {
-  ({ enterApp, expectCall } = options);
+  ({ enterApp, switchAccount, expectCall } = options);
   if (!state.status.demoOn) return;
   document.body.append(el('button', {
     type: 'button', class: 'demo-fab', lang: 'en', 'aria-label': 'Demo for judges', onclick: openPanel,

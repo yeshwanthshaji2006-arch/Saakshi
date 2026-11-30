@@ -13,6 +13,7 @@ export const state = {
   month: null, // this month in India, from the server
   canPhone: false,
   demo: null,
+  isSwitching: false, // true while changing to another account
   status: { providers: { speech: 'Browser', understanding: 'Rules', phone: 'Simulated' }, supportOn: true, demoOn: false },
   view: 'home',
   recordHome: null,
@@ -121,6 +122,7 @@ let onSignedOut = () => {};
 export const whenSignedOut = (fn) => { onSignedOut = fn; };
 
 export async function api(url, body) {
+  const askedBy = state.user?.id;
   let response;
   try {
     response = await fetch(`/api/${url}`, body === undefined ? {} : {
@@ -133,7 +135,9 @@ export async function api(url, body) {
   }
   const data = await response.json().catch(() => ({}));
   if (response.ok) return data;
-  if (response.status === 401 && state.user && !url.startsWith('auth/')) onSignedOut();
+  // A late reply for the previous account must not sign out the new one.
+  const isCurrent = !state.isSwitching && state.user?.id === askedBy;
+  if (response.status === 401 && state.user && isCurrent && !url.startsWith('auth/')) onSignedOut();
   throw new Error(data.error || t('error'));
 }
 
