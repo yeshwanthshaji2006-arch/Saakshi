@@ -1,32 +1,51 @@
-# Saakshi
+# Saakshi · साक्षी · சாட்சி
 
-Saakshi (साक्षी) is a voice work record for household workers in India.
-A worker says what they did, and chooses whether to ask their employer to confirm it. If they ask, the employer's screen rings and the reply comes back live.
-Both people agree the pay by voice, see the same balance, and get nothing made up: the app starts with no people and no records.
+**Her work, witnessed. Her voice, heard.**
 
-![Pay and calendar on the employer's screen](docs/record.png)
+Saakshi is a voice work record for household workers in India.
+A worker says what they did, in Hindi, Tamil or English, in the app or, with Twilio set up, on any phone. If they choose, their employer can confirm or dispute it by voice.
+Both people agree the pay and see the same balance. The worker can share a certificate that anyone can check.
 
-| Listening to the worker | Ringing the employer | Every detail confirmed |
-| --- | --- | --- |
-| ![A call asking how many hours](docs/call.png) | ![The employer's screen ringing](docs/ring.png) | ![Saakshi reading an entry back](docs/readback.png) |
+**Live demo:** https://haazri-three.vercel.app (the address still uses the project's first name)
 
-*These screenshots are from an automated test using made-up names.*
+![Monthly record: days worked, leave, advance and the amount due](docs/record.png)
 
-## Run it
+| Call | Conversation | Employer | Certificate check |
+| --- | --- | --- | --- |
+| ![Call screen with a large call button](docs/home.png) | ![A call shown as chat bubbles](docs/call.png) | ![Employer screen with Yes and No buttons](docs/employer.png) | ![A certificate shown as verified](docs/verify.png) |
 
-You need Docker with Compose 2.24 or newer. You do not need any keys or a `.env` file.
+*These screenshots use the made-up demo data.*
+
+## How to run
+
+You need Docker with Compose 2.24 or newer. **You do not need any keys or a `.env` file.**
 
 ```
-docker compose up
+docker compose up --build
 ```
 
-Open **http://localhost:3000**. After changing the code, use `docker compose up --build`. To delete all saved data for good, use `docker compose down -v`.
+Open **http://localhost:3000**. This starts the app and its Postgres database, waits until the database is ready, and creates the tables. Data is kept when you stop and start it. To check that it is running, open http://localhost:3000/healthz. To delete all data **and the security keys** for good, use `docker compose down -v`.
 
-Without Docker (Node.js 20.12 or newer): `npm ci`, then `npm start`. This also reads `.env`, if you have one. Run the tests with `npm test`.
+Without Docker (Node.js 20.12 or newer): run `npm ci`, then `npm start`. This saves data as files, unless you set `DATABASE_URL`. Run the tests with `npm test`.
+
+## Demo walkthrough for judges
+
+Tap **Demo for judges** on any main screen. You get your own made-up people, so you cannot see or change anyone else's data. Loading the demo signs you out of any account you are using.
+
+1. **Load demo data.** You become **Sunita**, a cook in Pune. Her record for last month with **Mrs Joshi** opens: ₹7,500 for 26 days, with 24 worked, 2 paid leave and a ₹1,000 advance. **₹6,500 is due.** The badge says **Tamper-proof ✅ verified**.
+2. **Tamper test.** One old amount is changed in memory only. The check turns ❌ and names the changed record. The saved record is still verified.
+3. **Create work certificate.** Close the panel and scroll down. Check exactly what will be shared, then say or tap **Yes**. Open the certificate, then scan its QR code or open the check page. It should say **Verified ✅**. The certificate is clearly marked as demo data.
+4. **Simulate 2 silent days.** In the panel, this moves the clock forward for the real two-day rule, without changing any data. Saakshi then rings. Answer, say *yes*, and describe some work, such as *"I did the laundry at Sharma for one hour"*. Save it, then say *yes* to share it.
+5. **View as Mrs Sharma.** Her inbox has the demo entry and the one you just shared. Answer by voice, or use the **Yes** and **No** buttons. The record shows that a button reply was not spoken. View as Sunita again to see one waiting entry and one disputed entry, plus the replies you gave.
+6. **Try private support (practice only).** View as Sunita and make a call. Say your work, then the sentence shown in the panel. Answer *yes* to the reserved question.
+7. **Privacy check.** This builds the employer, history and certificate views and searches them for Sunita's private support data. It should say **No private support data found ✅**.
+8. **Reset demo** starts again, and **Leave the demo** deletes your copy. Older copies are deleted when someone loads the demo after they are a day old.
+
+To try live ringing on two devices, follow **Try it with two people** below. Set `DEMO_MODE=false` to remove the demo button and its routes.
 
 ### Host it on Vercel (optional)
 
-Vercel has no permanent disk, so there Saakshi uses Postgres instead of files. Docker does not use any of this. `api/index.js` starts the app, and `server/db.js` connects it to the database. Each action saves all its changes together, one action at a time across every server. Postgres also carries live messages between servers. Calls in progress and private support data are encrypted before they are saved.
+Vercel has no permanent disk, so Saakshi uses Postgres there too. On Vercel, `api/index.js` starts the app. `server/db.js` connects it to the database, as it does in Docker. Each action saves all its changes together, one action at a time across every server. Postgres also carries live messages between servers. Calls in progress and private support data are encrypted before they are saved.
 
 Before publishing, connect a Postgres database, such as Neon, in the same region (`sin1`, Singapore). Then add these settings to Vercel:
 
@@ -105,7 +124,7 @@ If your device has no Hindi or Tamil voice, Saakshi shows its words on screen. Y
 3. Say *yes* to save a practice request. Saakshi then says, *"Alright, that will be remembered."* If the answer is no or unclear, it saves no request. The work call then carries on.
 4. Open `/desk.html` to see the request arrive live. Use `COUNSELLOR_CODE`, or the code Saakshi shows at startup. With Docker, run `docker compose logs saakshi`.
 
-## How it works
+## Architecture
 
 ```
    Worker's screen                                   Employer's screen
@@ -126,9 +145,10 @@ If your device has no Hindi or Tamil voice, Saakshi shows its words on screen. Y
  +----------------------------------------------------------------+
           |                       |                      |
           v                       v                      v
- data/accounts.json      data/records/<id>.json   data/support.json
- people, homes and       one SHA-256 chain        encrypted with
- sign-ins                for each worker          AES-256-GCM
+ accounts                one record per worker    private support
+ people, homes and       a SHA-256 chain of       encrypted with
+ sign-ins                events, never edited     AES-256-GCM
+          (saved in Postgres, or as files without a database)
                                   |
                                   v
          views.js (who can see what), pay.js, certificates.js
@@ -144,8 +164,9 @@ If your device has no Hindi or Tamil voice, Saakshi shows its words on screen. Y
 | `server/accounts.js`, `vault.js` | Accounts, PINs and invites; encryption and signing |
 | `server/views.js`, `pay.js`, `certificates.js` | Who can see what, pay, and signed certificates |
 | `server/safety.js` | Finds the worker's own sentence with fixed text matching |
+| `server/demo.js` | The judges' demo, kept separate from everyone else's data |
 | `server/live.js` | Sends live updates using Server-Sent Events |
-| `server/db.js`, `api/index.js`, `vercel.json` | Postgres storage and live messages, for Vercel only |
+| `server/db.js`, `api/index.js`, `vercel.json` | Postgres storage and live messages, for Docker and Vercel. The last two files are only for Vercel |
 | `server/i18n.js` | Almost every line Saakshi speaks. The private support lines are in `safety.js` |
 | `server/phone.js` | Real phone calls: worker, employer, missed calls and check-ins |
 | `server/providers.js` | Optional AI, Sarvam AI and Twilio services |
@@ -181,7 +202,7 @@ This is plain code, never AI. At the end of a month, it gives the same answer as
 
 These findings come from summaries of web search results. **Read the full sources before quoting them in a pitch.** They support the design choices, but they do not prove that Saakshi works. That needs testing with workers and employers.
 
-## Settings
+## Environment variables
 
 Every setting is optional. Copy `.env.example` to `.env` to change them, then restart Saakshi.
 
@@ -196,6 +217,8 @@ Every setting is optional. Copy `.env.example` to `.env` to change them, then re
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` | Turn on real phone calls. All three are needed, along with `PUBLIC_BASE_URL` and at least one of the numbers below. |
 | `DEMO_WORKER_PHONE`, `DEMO_EMPLOYER_PHONE`, `TWILIO_ALLOWED_NUMBERS` | The only numbers Saakshi may call, such as `+919800000000`. Separate numbers with commas in the last one. Only add people who agreed to be called. |
 | `TASKS_SECRET` | Protects the two-day check-in route. Use a random value with at least 16 characters. |
+| `DEMO_MODE` | `true` by default. `false` removes the demo button and its routes. |
+| `DATABASE_URL` | Uses Postgres instead of files. Docker sets this for you. |
 | `PORT`, `DATA_DIR` | The port and data folder when running without Docker. The defaults are 3000 and `data/`. |
 
 If AI understanding fails or takes more than 6 seconds, Saakshi uses its built-in rules. If Sarvam AI fails, it uses browser speech.
@@ -221,7 +244,7 @@ Calls work on any phone, including a basic keypad phone with no internet. People
 
 **There is no box to enter any phone number.** The site is public, so that would let strangers call other people and use your Twilio credit. Saakshi can call only listed Indian mobile numbers, with a short limit on repeat calls.
 
-## Privacy and security
+## Privacy design
 
 **Accounts**
 - Saakshi saves only salted `scrypt` hashes of PINs. Five wrong tries lock an account for 15 minutes.
@@ -239,10 +262,10 @@ Calls work on any phone, including a basic keypad phone with no internet. People
 
 **Records and certificates**
 - Saakshi does not save any call audio. It usually saves the words of work entries and replies.
-- The hash chain can detect edits, but cannot prevent them. Someone who controls the server could rebuild it or remove the newest records. To detect that, the latest hash must also be kept somewhere else.
+- The app says "Tamper-proof" when the check passes. More exactly, the hash chain can detect edits, but cannot prevent them. Someone who controls the server could rebuild it or remove the newest records. To detect that, the latest hash must also be kept somewhere else.
 - Certificates are signed with Ed25519, last 90 days, and can be cancelled at any time. They leave out pay, hours, private entries and spoken words. A printed or saved copy cannot be recalled, but checking it will show that it is no longer available.
 
-### Limits to fix before real use
+### Known limitations
 
 - **Phone numbers are not verified.** Someone could sign up with another person's number. There is no way to reset a forgotten PIN.
 - **Saakshi cannot tell who is speaking.** Anyone using a signed-in device or answering a call could reply.
@@ -250,15 +273,16 @@ Calls work on any phone, including a basic keypad phone with no internet. People
 - **Speech services hear the whole call, including the private sentence.** Chrome, Sarvam AI or Twilio receives the speech before Saakshi can check it, and may keep its own logs. With Sarvam AI on a computer, both Chrome and Sarvam AI usually receive it. A real service needs speech recognition that it controls.
 - **The signal can be missed.** The reserved question is the only sign that it worked, and there is no backup plan. Telling everyone about this feature could also make employers suspicious of the calls.
 - **The server's data needs more protection.** Accounts and work records are not encrypted. Unless you set `SUPPORT_KEY`, the support key is in the same data folder as the support data. Support data is not deleted on a schedule.
-- **It is built for a small pilot.** Docker saves data in JSON files on one server, and Saakshi does not make backups. With Postgres, changes are saved one at a time, which will be slow with many users. Check your database's backup options.
+- **It is built for a small pilot.** Saakshi does not make backups. Changes are saved one at a time, which will be slow with many users. Check your database's backup options.
 - **Employers may refuse or retaliate.** Workers can keep every entry private, but the app cannot prevent this. Test it with a domestic workers' group before using it with real employers.
 - **The Hindi and Tamil have not been checked by fluent speakers.**
 
-## What is real and what is not
+## What's real vs simulated
 
 | Feature | Status |
 | --- | --- |
 | Accounts, invites, terms, records, pay, charts and certificates | Real, using only what people enter |
+| The demo for judges | Made-up people and history, kept separate and clearly marked. They use the same code as everyone else and can never be phoned |
 | Ringing, replies and updates between screens | Real and live. A screen must be open to ring. Otherwise, entries wait in the inbox |
 | Voice in the app | Real, using Chrome or optional Sarvam AI. With Sarvam AI on a computer, Chrome shows live words and Sarvam AI gives the final ones. On phones, Sarvam AI's words appear after you stop speaking. Chrome's real recogniser was tested with computer-made English speech, not a microphone or real people. Hindi and Tamil were tested only with scripted words |
 | Missed call in the app | The server really rings the same screen back, but it is not a phone network call |

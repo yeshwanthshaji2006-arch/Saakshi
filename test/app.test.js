@@ -489,3 +489,4 @@ test('speech: Sarvam AI gets the right request, and each problem has a clear mes
 });
 
 require('./phone.test')({ withApp, record, PIN, SAFETY, nextPhone: () => String(phones + 1) });
+require('./demo.test')({ withApp });
