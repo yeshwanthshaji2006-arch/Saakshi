@@ -198,7 +198,7 @@ input:not([type=checkbox]), select {
 .why-number { font-size: 3.4rem; font-weight: 700; line-height: 1; }
 .why-number small { margin-left: 8px; font-size: 1.2rem; }
 .site-links { display: flex; flex-wrap: wrap; gap: 8px 24px; padding-top: 20px; border-top: 1px solid var(--line); }
-.site-links a { padding: 10px 0; }
+.site-links a, .why a, .site-top .brand { display: inline-flex; align-items: center; min-width: 48px; min-height: 48px; }
 
 .ask { display: grid; gap: 18px; max-width: 460px; margin: 0 auto; padding-top: 14px; }
 .ask-top { display: flex; align-items: center; justify-content: space-between; }
@@ -652,4 +652,9 @@ body:has(dialog[open]) .toast { inset: 16px 16px auto; }
   .demo-mark, .big-number strong { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .demo-fab { display: none; }
   .banner { position: static; margin-top: 20px; background: none; color: var(--ink); }
+}
+
+/* Keeps this link easy to tap, without making the printed page longer */
+@media screen {
+  #verify-link { display: inline-flex; align-items: center; min-height: 48px; }
 }
