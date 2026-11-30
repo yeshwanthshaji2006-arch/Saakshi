@@ -27,7 +27,7 @@ export const TEXT = {
   sarvam_down: ['Sarvam AI नहीं मिला। ब्राउज़र की आवाज़ चालू है।', 'Sarvam AI கிடைக்கவில்லை. உலாவியின் குரல் பயன்படுகிறது.', 'Sarvam AI did not work. Using browser speech.'],
 
   // First page
-  hero_title: ['काम की गवाही। आवाज़ की सुनवाई।', 'வேலைக்குச் சாட்சி. குரலுக்கு மதிப்பு.', 'Her work, witnessed. Her voice, heard.'],
+  hero_title: ['काम की गवाही।\nआवाज़ की सुनवाई।', 'வேலைக்குச் சாட்சி.\nகுரலுக்கு மதிப்பு.', 'Her work, witnessed.\nHer voice, heard.'],
   hero_text: ['हर दिन का काम बोलकर लिखिए। सामने वाला बोलकर जवाब देता है, और कमाई का हिसाब दोनों को दिखता है।', 'ஒவ்வொரு நாள் வேலையையும் பேசிப் பதிவு செய்யுங்கள். மறுபக்கத்தில் இருப்பவர் பேசிப் பதில் சொல்வார். சம்பளக் கணக்கை இருவரும் பார்க்கலாம்.', 'Say what you did today. The other person replies by voice, and you can both see what has been earned.'],
   get_started: ['शुरू करें', 'தொடங்கு', 'Get started'],
   sign_in: ['साइन इन', 'உள்நுழை', 'Sign in'],
