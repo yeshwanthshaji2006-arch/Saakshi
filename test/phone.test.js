@@ -236,14 +236,117 @@ module.exports = ({ withApp, record, PIN, SAFETY, nextPhone }) => {
 
   test('phone: a missed call is declined, then called back once', () => withPhone(async (t) => {
     const missed = (sid, from) => t.post('/twilio/voice/incoming', { CallSid: sid, From: from });
-    for (const [sid, from] of [['CA-a', `+91${t.first}`], ['CA-a', `+91${t.first}`], ['CA-b', '+919999999999'], ['CA-c', `+91${t.first + 1}`]]) {
+    for (const [sid, from] of [['CA-a', `+91${t.first}`], ['CA-a', `+91${t.first}`], ['CA-b', `+91${t.first}`]]) {
       const { xml } = await missed(sid, from);
       assertTwiml(xml);
       assert.match(xml, /<Reject reason="busy"\/>/);
     }
     const made = await t.waitFor(1);
-    assert.equal(made.To, `+91${t.first}`, 'only the worker is called, and only once');
+    assert.equal(made.To, `+91${t.first}`);
+    assert.match((await missed('CA-x', '+919999999999')).xml, /रजिस्टर नहीं है/, 'unknown callers hear why');
+    assert.equal(t.placed.length, 1, 'called only once');
     assert.match(spokenIn(await t.call.start(made)), /Meena/);
+    const employer = await (async () => { await missed('CA-d', `+91${t.first + 1}`); return t.waitFor(2); })();
+    assert.equal(employer.To, `+91${t.first + 1}`);
+    assert.match(await t.call.start(employer), /कोई एंट्री बाकी नहीं[\s\S]*<Hangup\/>/);
+  }, { changes: { INBOUND_MODE: 'callback' } }));
+
+  const inbound = (t, sid, number) => t.post('/twilio/voice/incoming', { CallSid: sid, From: `+91${number}` });
+
+  for (const changes of [{}, { INBOUND_MODE: 'answer' }]) {
+    test(`phone: a worker rings in and is answered (${changes.INBOUND_MODE || 'default'}), then the employer is called`, () => withPhone(async (t) => {
+      const made = { sid: 'CA-in' };
+      const { xml: greeting } = await inbound(t, made.sid, t.first);
+      assertTwiml(greeting);
+      assert.match(spokenIn(greeting), /Meena/);
+      assert.match(greeting, /<Gather input="speech dtmf"[^>]* language="hi-IN"/);
+      assert.equal((await inbound(t, made.sid, t.first)).xml, greeting, 'a repeat from Twilio is the same call');
+      let xml = await t.call.say(made, greeting, 9);
+      assert.equal(spokenIn(xml), spokenIn(greeting), '9 repeats an open question');
+      const readback = await t.call.say(made, xml, 'खाना बनाया दो घंटे');
+      xml = await t.call.say(made, readback, null, 9);
+      assert.equal(spokenIn(xml), spokenIn(readback), '9 repeats the read-back');
+      assert.deepEqual(await t.entries(), [], 'neither silence nor 9 is a yes');
+      xml = await t.call.say(made, xml, 2);
+      assert.equal(spokenIn(xml), 'क्या बदलना है?');
+      const changed = await t.call.say(made, xml, 'तीन घंटे');
+      xml = await t.call.say(made, changed, 1);
+      await t.call.say(made, changed, 1); // Twilio sends this step again
+      assert.equal((await t.entries()).length, 1);
+      assert.match(await t.call.say(made, xml, 1), /<Hangup\/>/);
+      assert.equal(t.placed.length, 0, 'not while the worker is still on the phone');
+
+      const ended = () => t.post('/twilio/voice/status', { CallSid: made.sid, CallStatus: 'completed' });
+      await Promise.all([ended(), ended()]);
+      const asked = await t.waitFor(1);
+      assert.equal(asked.To, `+91${t.first + 1}`);
+      xml = await t.call.start(asked);
+      const again = await t.call.say(asked, xml, 9);
+      assert.equal(spokenIn(again), spokenIn(xml), 'the employer can press 9 too');
+      await t.call.say(asked, again, 1);
+      const [entry] = await t.entries();
+      assert.deepEqual([entry.hours, entry.status], [3, 'confirmed']);
+      const late = await inbound(t, made.sid, t.first);
+      assert.match(late.xml, /<Hangup\/>/, 'a late repeat does not start a new call');
+      assert.equal(t.placed.length, 1);
+    }, { changes }));
+  }
+
+  test('phone: an employer rings in and answers every waiting entry', () => withPhone(async (t) => {
+    const { saakshi } = t.app.locals;
+    const worker = saakshi.ledgerFor(t.worker.user.id);
+    const none = await inbound(t, 'CA-none', t.first + 1);
+    assert.match(none.xml, /कोई एंट्री बाकी नहीं[\s\S]*<Hangup\/>/);
+    for (const [task, hours] of [['cooking', 2], ['cleaning', 1], ['laundry', 3]]) {
+      const entry = worker.createEntry({ entryType: 'work', home: t.home, task, hours, date: saakshi.today(), workerWords: '' });
+      if (hours !== 3) await t.worker.api(`/api/entries/${entry.entryId}/share`, {});
+    }
+    const before = (await t.entries(t.employer)).filter((e) => e.status === 'recorded').length;
+    assert.equal(before, 2, 'the third entry is still private');
+    const made = { sid: 'CA-boss' };
+    let { xml } = await inbound(t, made.sid, t.first + 1);
+    assert.match(spokenIn(xml), /Meena.*दो घंटे.*क्या यह सही है/);
+    assert.match(actionOf(xml), /voice\/reply/);
+    xml = await t.call.say(made, xml, 1);
+    assert.match(spokenIn(xml), /Meena.*एक घंटा/, 'the next entry follows in the same call');
+    const repeat = await t.call.say(made, xml, 9);
+    assert.match(spokenIn(repeat), /^Meena.*एक घंटा/, '9 repeats only the question');
+    xml = await t.call.say(made, repeat, 2, 'नहीं आई थी');
+    assert.match(xml, /<Hangup\/>/);
+    const result = Object.fromEntries((await t.entries()).map((e) => [e.hours, e.status]));
+    assert.deepEqual(result, { 1: 'disputed', 2: 'confirmed', 3: 'private' });
+  }));
+
+  test('phone: unknown callers hear a polite Hindi message, and no account is made', () => withPhone(async (t) => {
+    const { accounts } = t.app.locals.saakshi;
+    const count = accounts.workers().length;
+    for (const from of ['+919999999999', '', 'anonymous', `+1${t.first}`, `demo:${t.first}`]) {
+      const { status, xml } = await t.post('/twilio/voice/incoming', { CallSid: `CA-${from}`, From: from });
+      assertTwiml(xml);
+      assert.equal(status, 200);
+      assert.match(xml, /language="hi-IN">[^<]*रजिस्टर नहीं है[\s\S]*<Hangup\/>/);
+      assert.ok(!xml.includes('<Gather'));
+    }
+    assert.equal(accounts.workers().length, count);
+    assert.equal(accounts.userByPhone('employer', '+919999999999'), null);
+    assert.equal(t.placed.length, 0);
+  }));
+
+  test('phone: private support also comes first on a call the worker makes', () => withPhone(async (t) => {
+    const desk = t.client();
+    await desk.api('/api/desk/signin', { code: t.app.locals.saakshi.vault.deskCode });
+    await t.worker.api('/api/support', { pin: PIN, sentence: SAFETY.hi, again: SAFETY.hi, phone: '9999900000', time: '16:30' });
+    const made = { sid: 'CA-safe' };
+    const { xml } = await inbound(t, made.sid, t.first);
+    const asked = await t.call.say(made, xml, `खाना बनाया दो घंटे। ${SAFETY.hi}`, 9);
+    assert.equal(spokenIn(asked), SAFETY_LINES.hi.question);
+    const requests = async () => (await desk.api('/api/desk/requests')).data.length;
+    assert.equal(await requests(), 0);
+    await t.call.say(made, asked, 1, 1, 1);
+    assert.equal(await requests(), 1);
+    await t.post('/twilio/voice/status', { CallSid: made.sid, CallStatus: 'completed' });
+    const heard = spokenIn((await t.call.start(await t.waitFor(1))));
+    assert.doesNotMatch(heard + t.logs.join() + JSON.stringify(await t.entries(t.employer)), /स्टील|9999900000|इसी समय/);
   }));
 
   test('phone: private support uses the same rules, and the employer call shows nothing', () => withPhone(async (t) => {

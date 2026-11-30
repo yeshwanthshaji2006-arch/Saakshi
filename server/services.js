@@ -136,6 +136,10 @@ function createServices({ dataDir, keysDir = null, database = null, env = proces
     providers, accounts, vault, live, inState, later,
     savedAs: (name) => path.join(dataDir, name),
     getCalls: () => ({ workerCalls, employerCalls }),
+    // The oldest entry is asked about first.
+    waitingFor: (userId) => inbox(accounts.getUser(userId), 'en')
+      .sort((a, b) => a.date.localeCompare(b.date)).map((entry) => entry.entryId),
+    inboundMode: String(env.INBOUND_MODE || '').trim().toLowerCase() === 'callback' ? 'callback' : 'answer',
     lastEntryAt(worker) {
       if (!accounts.homesFor(worker).length) return null;
       return ledgerFor(worker.id).events().at(-1)?.at || null;

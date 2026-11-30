@@ -420,15 +420,15 @@ function createApp({ background = (task) => task, ...options }) {
     return result;
   };
 
-  // A real missed call. Saakshi declines it, so it costs the caller nothing,
-  // then calls back.
-  phone.post('/voice/incoming', route((req, res) => {
-    const token = calls.missedCall(textOf(req.body.CallSid), textOf(req.body.From));
+  // Someone rang Saakshi's number. INBOUND_MODE decides whether to answer, or
+  // to decline the call and ring back.
+  phone.post('/voice/incoming', route((req, res) => inOrder(() => {
+    const { xml, token } = calls.incoming(textOf(req.body.CallSid), textOf(req.body.From));
     return after(() => {
       if (token) background(wait(PHONE_CALLBACK_DELAY_MS).then(() => calls.dial(token)).catch(() => {}));
-      res.type('text/xml').send(rejectCall());
+      res.type('text/xml').send(xml || rejectCall());
     });
-  }));
+  })));
 
   phone.post('/voice/start', route((req, res) => inOrder(() => (
     sendXml(res, calls.start(textOf(req.query.call), textOf(req.body.CallSid)))))));

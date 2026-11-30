@@ -216,6 +216,7 @@ Every setting is optional. Copy `.env.example` to `.env` to change them, then re
 | `SARVAM_API_KEY` | Turns on Sarvam AI speech for signed-in users: `saaras:v4` for listening and `bulbul:v4-flash` for speaking. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` | Turn on real phone calls. All three are needed, along with `PUBLIC_BASE_URL` and at least one of the numbers below. |
 | `DEMO_WORKER_PHONE`, `DEMO_EMPLOYER_PHONE`, `TWILIO_ALLOWED_NUMBERS` | The only numbers Saakshi may call, such as `+919800000000`. Separate numbers with commas in the last one. Only add people who agreed to be called. |
+| `INBOUND_MODE` | What happens when someone rings the Twilio number. `answer` (the default) talks to them straight away. `callback` declines the call and rings them back. |
 | `TASKS_SECRET` | Protects the two-day check-in route. Use a random value with at least 16 characters. |
 | `DEMO_MODE` | `true` by default. `false` removes the demo button and its routes. |
 | `DATABASE_URL` | Uses Postgres instead of files. Docker sets this for you. |
@@ -225,7 +226,7 @@ If AI understanding fails or takes more than 6 seconds, Saakshi uses its built-i
 
 ### Real phone calls (optional)
 
-Calls work on any phone, including a basic keypad phone with no internet. People speak, and can also press **1 for yes** or **2 for no**. Without Twilio, calls happen in the app, as before.
+Calls work on any phone, including a basic keypad phone with no internet. People speak, and can also press **1 for yes**, **2 for no** or **9 to hear the question again**. To answer "nine", say it. Without Twilio, calls happen in the app, as before.
 
 1. Set all the Twilio values, `PUBLIC_BASE_URL`, and at least one phone number that Saakshi may call. Then restart or redeploy Saakshi. The app should show **Phone: Twilio (real calls)**.
 2. In Twilio, turn on calls to India under Voice geographic permissions. Trial accounts can call only verified numbers, play a Twilio message first, and may ask the person to press a key.
@@ -238,7 +239,14 @@ Calls work on any phone, including a basic keypad phone with no internet. People
 - **Repeated messages are safe.** Each call is tied to Twilio's `CallSid`, and its steps are numbered. With a database, call progress is saved and encrypted, so any server can continue the call. Every `/twilio/*` request must have a valid Twilio signature.
 - **Call logs show only who was called (worker or employer) and the result.** They never include names, numbers or words.
 
-**Missed calls:** in Twilio, set your number's incoming voice webhook to `https://your-address/twilio/voice/incoming` with HTTP POST. Saakshi declines the call, then calls the worker's saved number after about 3 seconds. The demo number is in the US, and many Indian prepaid SIMs cannot call it. **In production, the worker would give a missed call to an Indian toll-free or missed-call number, such as one from Exotel or Knowlarity after KYC. In this demo, Saakshi calls the worker directly.**
+**Calls from any phone:** in Twilio, set your number's incoming voice webhook to `https://your-address/twilio/voice/incoming`, and its **call status changes** address to `https://your-address/twilio/voice/status`. Use HTTP POST for both. The second one tells Saakshi when the worker hangs up, so it can call the employer.
+
+- **`INBOUND_MODE=answer`:** Saakshi answers straight away. The caller pays for the call.
+- **`INBOUND_MODE=callback`:** Saakshi declines the call, waits about 3 seconds, then calls the saved number. That number must be one Saakshi may call.
+- **Who is calling:** a worker is greeted by name. An employer is asked about each waiting entry. If a number has both accounts, it is treated as the worker's. In both modes, unknown callers hear in Hindi that the number is not registered. A call never creates an account.
+- **Caller ID can be faked.** In `answer` mode, Saakshi trusts it. Before real use, add a spoken PIN or use `callback`, which only ever calls the saved number.
+
+The demo number is in the US, and many Indian prepaid SIMs cannot call it. **In production, the worker would give a missed call to an Indian toll-free or missed-call number, such as one from Exotel or Knowlarity after KYC. In this demo, Saakshi calls the worker directly.**
 
 **Check-in after two days:** if there have been no new or changed records for two days, Saakshi can make an ordinary call to ask whether there is anything to record. Use a scheduler to send `POST /tasks/silence-check` about every 15 minutes, with `Authorization: Bearer <TASKS_SECRET>`. **Saakshi does not set up this scheduler.** The worker is called at most once a day, within 30 minutes of their own safe time or 6 pm. It can call any worker who accepts calls, so getting one does not show who uses private support. Only the worker's own sentence, followed by "yes", can make a practice request. An unanswered call means nothing. To try it without waiting two days, the worker can go to **Me** and tap **Try that call now**.
 

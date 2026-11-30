@@ -1,7 +1,7 @@
 'use strict';
 // Real phone calls through Twilio. They work on any phone: no app, internet or
-// screen. People speak, and can also press 1 for yes or 2 for no. Every answer
-// goes through the same code as a call in the app, safety check included.
+// screen. People speak, and can also press 1 for yes, 2 for no or 9 to hear the
+// question again. Every answer goes through the same code as a call in the app, safety check included.
 //
 // Call progress is saved, so each step can reach a different server. Each call
 // is tied to Twilio's CallSid, and its steps are numbered, so if Twilio sends a
@@ -20,6 +20,7 @@ const CHECK_TIME = '18:00'; // for workers with no safe time of their own
 const CHECK_WINDOW_MINUTES = 30;
 const SILENT_DAYS = 2;
 const FINAL_STATUSES = ['completed', 'busy', 'no-answer', 'failed', 'canceled'];
+const REPEAT_KEY = '9';
 const KEYS = { 1: { hi: 'हाँ', ta: 'ஆமா', en: 'yes' }, 2: { hi: 'नहीं', ta: 'இல்லை', en: 'no' } };
 
 // Whole days in India since the last change. The real check and the demo both use it.
@@ -28,7 +29,9 @@ function silentDays(last, now = Date.now()) {
 }
 const isSilent = (last, now) => silentDays(last, now) >= SILENT_DAYS;
 
-function createPhone({ providers, accounts, vault, live, inState, later, savedAs, getCalls, lastEntryAt, safeTime }) {
+function createPhone({
+  providers, accounts, vault, live, inState, later, savedAs, getCalls, waitingFor, lastEntryAt, safeTime, inboundMode,
+}) {
   const calls = createMap(savedAs('phone-calls.json'), vault); // token -> call
   const recent = createMap(savedAs('phone-recent.json')); // what happened lately -> time
 
@@ -52,11 +55,15 @@ function createPhone({ providers, accounts, vault, live, inState, later, savedAs
     if (!isNext && seenRecently(`call:${kind}:${user.phone}`, MINUTE)) {
       throw new StoreError('Please wait a minute before another call', 429);
     }
+    return create(user, { kind, entryId, pending });
+  }
+
+  function create(user, { kind, entryId = null, pending = [] }) {
     for (const [token, call] of [...calls]) if (Date.now() - call.at > CALL_LIFE) calls.delete(token);
     const token = crypto.randomBytes(16).toString('hex');
     calls.set(token, {
       kind, userId: user.id, entryId, pending, number: user.phone, lang: asLang(user.lang), at: Date.now(),
-      sid: null, sessionId: null, step: 0, xml: null, lines: [], expect: 'speech', silences: 0, hasSaved: false,
+      sid: null, sessionId: null, step: 0, xml: null, lines: [], waiting: null, expect: 'speech', silences: 0, hasSaved: false,
     });
     return token;
   }
@@ -100,12 +107,12 @@ function createPhone({ providers, accounts, vault, live, inState, later, savedAs
   const pathFor = (call, token, step) => `/twilio/voice/${call.kind === 'employer' ? 'reply' : 'entry'}?call=${token}&step=${step}`;
   const endCall = (lang, key = 'goodbye') => twiml({ lines: [say(key, lang)], lang, next: null });
 
-  function answerWith(token, call, { lines, done, ...changes }) {
+  function answerWith(token, call, { lines, asked = lines, done, ...changes }) {
     // Read again, because sharing an entry may have just changed this call.
     const latest = calls.get(token) || call;
     const step = latest.step + 1;
     const xml = twiml({ lines, lang: call.lang, next: done ? null : pathFor(call, token, step) });
-    calls.set(token, { ...latest, ...changes, lines: lines.slice(-2), step, xml });
+    calls.set(token, { ...latest, ...changes, lines: asked.slice(-2), step, xml });
     return xml;
   }
 
@@ -115,17 +122,35 @@ function createPhone({ providers, accounts, vault, live, inState, later, savedAs
     return call;
   }
 
+  // Starts on the next entry that still needs this employer's reply. Entries
+  // answered in the app since the call began are skipped.
+  function nextEntry(call, entryIds) {
+    const waiting = [...entryIds];
+    while (waiting.length) {
+      try {
+        const result = getCalls().employerCalls.start(call.userId, { lang: call.lang, entryId: waiting.shift() });
+        return { ...result, waiting };
+      } catch { /* already answered, or no longer shared */ }
+    }
+    return null;
+  }
+
   function start(token, sid) {
     const call = find(token, sid);
     if (!call) return endCall('hi');
     if (call.xml) return call.xml;
-    const { workerCalls, employerCalls } = getCalls();
+    const { workerCalls } = getCalls();
     // Saved first, so anything shared now knows this phone is in use.
     calls.set(token, { ...call, sid });
     try {
-      const result = call.kind === 'employer'
-        ? employerCalls.start(call.userId, { lang: call.lang, entryId: call.entryId })
-        : workerCalls.start(call.userId, { lang: call.lang, isCheckIn: call.kind === 'check' });
+      if (call.kind === 'employer') {
+        // Without an entry, the employer rang Saakshi: ask about all that wait.
+        const first = nextEntry(call, call.entryId ? [call.entryId] : waitingFor(call.userId));
+        if (first) return answerWith(token, call, { sid, sessionId: first.sessionId, waiting: first.waiting, lines: first.lines, expect: first.expect });
+        const lines = [say(call.entryId ? 'goodbye' : 'nothing_waiting', call.lang)];
+        return answerWith(token, call, { sid, lines, done: true });
+      }
+      const result = workerCalls.start(call.userId, { lang: call.lang, isCheckIn: call.kind === 'check' });
       return answerWith(token, call, { sid, sessionId: result.sessionId, lines: result.lines, done: result.done, expect: result.expect });
     } catch {
       // The entry was answered, or the account was deleted, before pick-up.
@@ -141,6 +166,8 @@ function createPhone({ providers, accounts, vault, live, inState, later, savedAs
     const isEmployer = call.kind === 'employer';
     const pressed = /^\d$/.test(String(digits || '')) ? String(digits) : '';
     const words = pressed && call.expect === 'yesno' && KEYS[pressed] ? KEYS[pressed][call.lang] : pressed || String(speech || '').trim();
+    const question = call.lines.filter((line) => line.text !== say('not_heard', call.lang).text);
+    if (pressed === REPEAT_KEY) return answerWith(token, call, { lines: question, done: false, silences: 0 });
     const nothingMore = () => {
       if (isEmployer) return say('employer_none', call.lang);
       return say(call.hasSaved ? 'goodbye' : 'not_saved', call.lang);
@@ -149,13 +176,18 @@ function createPhone({ providers, accounts, vault, live, inState, later, savedAs
     // Silence never counts as an answer. Ask once more, then end politely.
     if (!words) {
       if (call.silences >= 1) return answerWith(token, call, { lines: [nothingMore()], done: true });
-      const repeat = call.lines.filter((line) => line.text !== say('not_heard', call.lang).text);
-      return answerWith(token, call, { lines: [say('not_heard', call.lang), ...repeat], done: false, silences: 1 });
+      return answerWith(token, call, { lines: [say('not_heard', call.lang), ...question], done: false, silences: 1 });
     }
     try {
       const result = isEmployer
         ? await employerCalls.turn(call.userId, call.sessionId, words, Boolean(pressed))
         : await workerCalls.turn(call.userId, call.sessionId, words);
+      const next = isEmployer && result.outcome && nextEntry(call, call.waiting || []);
+      if (next) {
+        return answerWith(token, call, {
+          sessionId: next.sessionId, waiting: next.waiting, lines: [...result.lines, ...next.lines], asked: next.lines, expect: next.expect, silences: 0,
+        });
+      }
       return answerWith(token, call, {
         lines: result.lines, done: result.done, expect: result.expect, silences: 0, hasSaved: Boolean(result.savedIds?.length),
       });
@@ -164,8 +196,10 @@ function createPhone({ providers, accounts, vault, live, inState, later, savedAs
     }
   }
 
-  // Twilio says how a call went. The log has no names, numbers or words.
-  function status(token, sid, name) {
+  // Twilio says how a call went. The log has no names, numbers or words. For a
+  // call someone made to Saakshi, Twilio sends only its CallSid.
+  function status(givenToken, sid, name) {
+    const token = givenToken || tokenFor(sid);
     const call = find(token, sid);
     if (!call || !FINAL_STATUSES.includes(name)) return;
     calls.delete(token);
@@ -182,17 +216,27 @@ function createPhone({ providers, accounts, vault, live, inState, later, savedAs
     }
   }
 
-  // A real missed call. Returns a call to make back, or null. It always calls
-  // the saved number, so a faked caller ID cannot send the call elsewhere.
-  function missedCall(sid, from) {
-    if (!sid || seenRecently(`missed:${sid}`, DAY)) return null;
-    const worker = accounts.workerByPhone(String(from || ''));
-    if (!canRing(worker)) return null;
-    try {
-      return prepare(worker, { kind: 'worker' });
-    } catch {
-      return null; // they were called a moment ago
+  const tokenFor = (sid) => [...calls].find(([, call]) => sid && call.sid === sid)?.[0] || null;
+
+  // Someone rang Saakshi. In "answer" mode they are answered straight away. In
+  // "callback" mode the call is declined, so it is free, and Saakshi calls
+  // their saved number back. A number with both accounts is the worker's.
+  // Returns { xml }, { reject: true } or { reject: true, token }.
+  function incoming(sid, from) {
+    const number = String(from || '').replace(/^\+?91(?=[6-9]\d{9}$)/, '+91');
+    const user = accounts.userByPhone('worker', number) || accounts.userByPhone('employer', number);
+    if (!sid || !user) return { xml: endCall('hi', 'not_registered') };
+    const isRepeat = seenRecently(`incoming:${sid}`, DAY);
+    if (inboundMode === 'callback') {
+      if (isRepeat || !canRing(user)) return { reject: true };
+      try {
+        return { reject: true, token: prepare(user, { kind: user.role }) };
+      } catch {
+        return { reject: true }; // they were called a moment ago
+      }
     }
+    if (isRepeat) return { xml: calls.get(tokenFor(sid))?.xml || endCall(user.lang) };
+    return { xml: start(create(user, { kind: user.role }), sid) };
   }
 
   // ---- Check-in after two days with no entries ----
@@ -222,7 +266,7 @@ function createPhone({ providers, accounts, vault, live, inState, later, savedAs
     return tokens;
   }
 
-  return { canRing, prepare, dial, askEmployer, start, answer, status, missedCall, prepareChecks, endCall };
+  return { canRing, prepare, dial, askEmployer, start, answer, status, incoming, prepareChecks, endCall };
 }
 
 module.exports = { createPhone, isSilent, SILENT_DAYS };

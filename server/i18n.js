@@ -126,6 +126,8 @@ const LINES = {
   kept_private: { hi: 'ठीक है, यह सिर्फ़ आपके रिकॉर्ड में रहेगा।', ta: 'சரி, இது உங்கள் பதிவில் மட்டும் இருக்கும்.', en: 'Okay, this stays only in your own record.' },
   ask_more: { hi: 'क्या कुछ और लिखना है?', ta: 'வேறு ஏதாவது எழுத வேண்டுமா?', en: 'Is there anything else to record?' },
   goodbye: { hi: 'धन्यवाद। नमस्ते।', ta: 'நன்றி. வணக்கம்.', en: 'Thank you. Goodbye.' },
+  not_registered: { hi: 'नमस्ते। माफ़ कीजिए, यह नंबर साक्षी में रजिस्टर नहीं है। पहले ऐप में खाता बनाइए। धन्यवाद।', ta: 'வணக்கம். மன்னிக்கவும், இந்த எண் சாட்சியில் பதிவு செய்யப்படவில்லை. முதலில் செயலியில் கணக்கு தொடங்குங்கள். நன்றி.', en: 'Hello. Sorry, this number is not registered with Saakshi. Please make an account in the app first. Thank you.' },
+  nothing_waiting: { hi: 'नमस्ते। अभी जवाब के लिए कोई एंट्री बाकी नहीं है। धन्यवाद।', ta: 'வணக்கம். பதிலுக்காக எந்தப் பதிவும் காத்திருக்கவில்லை. நன்றி.', en: 'Hello. No entries are waiting for your reply. Thank you.' },
   not_heard: { hi: 'आवाज़ साफ़ नहीं आई, एक बार फिर बोलिए।', ta: 'சரியாகக் கேட்கவில்லை, மீண்டும் ஒருமுறை சொல்லுங்கள்.', en: 'I could not hear that clearly. Please say it once more.' },
   not_saved: { hi: 'कुछ नया नहीं लिखा गया। फिर से मिस्ड कॉल दीजिए।', ta: 'புதிதாக எதுவும் எழுதப்படவில்லை. மீண்டும் மிஸ்டு கால் கொடுங்கள்.', en: 'Nothing new was saved. Please give a missed call again.' },
   employer_prompt: ({ entry, workerName, today }, l) => ({

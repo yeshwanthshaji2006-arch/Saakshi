@@ -126,8 +126,8 @@ function createAccounts(file) {
     return user ? publicUser(user) : null;
   }
 
-  function workerByPhone(phone) {
-    const user = load().users.find((u) => u.role === 'worker' && u.phone === phone);
+  function userByPhone(role, phone) {
+    const user = load().users.find((u) => u.role === role && u.phone === phone);
     return user ? publicUser(user) : null;
   }
 
@@ -259,7 +259,7 @@ function createAccounts(file) {
 
   return {
     addDemoPerson, addDemoHome, demoPeople, oldDemoGroups, demoGroup: (id) => demoOf(id)?.group, demoPart: (id) => demoOf(id)?.part,
-    signUp, signIn, confirmPin, startSession, userForToken, endSession, getUser, workers, workerByPhone, updateUser, removeUser,
+    signUp, signIn, confirmPin, startSession, userForToken, endSession, getUser, workers, userByPhone, updateUser, removeUser,
     homesFor, getHome, addHome, setSharing, createInvite, findInvite, acceptInvite, unlink,
   };
 }
