@@ -1,5 +1,5 @@
-// The "Demo for judges" button and its sheet. It only appears in demo mode.
-// It is in English, for judges. Each visitor gets a separate made-up demo.
+// The "Demo" button and its sheet. It only appears in demo mode.
+// It is in English. Each visitor gets a separate made-up demo.
 
 import { state, device, el, icon, button, api, action, sheet, confirmSheet, toast, rupees } from './core.js';
 import { closeCall } from './call.js';
@@ -69,7 +69,7 @@ function openPanel() {
     await load('demo/load', close);
   }), 'download');
 
-  const { close } = sheet('Demo for judges',
+  const { close } = sheet('Demo',
     el('p', { class: 'muted' }, 'This loads made-up people just for you. It uses the real app code and never opens anyone else’s data.'),
     el('div', { class: 'demo-story' },
       el('p', {}, el('strong', {}, 'Sunita, a cook in Pune')),
@@ -107,6 +107,6 @@ export function setupDemo(options) {
   ({ enterApp, switchAccount, expectCall } = options);
   if (!state.status.demoOn) return;
   document.body.append(el('button', {
-    type: 'button', class: 'demo-fab', lang: 'en', 'aria-label': 'Demo for judges', onclick: openPanel,
-  }, icon('certificate'), el('span', {}, 'Demo for judges')));
+    type: 'button', class: 'demo-fab', lang: 'en', 'aria-label': 'Demo', onclick: openPanel,
+  }, icon('certificate'), el('span', {}, 'Demo')));
 }

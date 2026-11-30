@@ -31,8 +31,7 @@ function drawTabs() {
         window.scrollTo(0, 0);
       },
     }, icon(iconName), el('span', {}, t(label)), view === 'home' && waiting > 0 && el('b', { class: 'count' }, String(waiting)))),
-    el('p', { class: 'live', id: 'live', role: 'status' }, el('i', {}), t('connecting')),
-    el('p', { class: 'services' }, ...Object.entries(state.status.providers).map(([key, value]) => el('span', {}, `${t(`service_${key}`)}: ${value}`))));
+    el('p', { class: 'live', id: 'live', role: 'status' }, el('i', {}), t('connecting')));
   document.body.classList.toggle('is-demo', Boolean(state.user.demo));
   showLive();
 }

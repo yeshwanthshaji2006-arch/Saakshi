@@ -34,7 +34,11 @@ module.exports = ({ withApp }) => {
       const text = await response.text();
       assert.equal(response.status, 200, page);
       assert.ok(text.includes('Saakshi') && !hasOldName(text), page);
-      assert.ok(text.includes('Prototype · Not an emergency service · Does not replace 112'), page);
+      assert.doesNotMatch(text, /Prototype|Demo for judges/, page);
+    }
+    // Anyone using private support must still be told that it sends no real help.
+    for (const file of ['public/desk.html', 'public/js/text.js']) {
+      assert.match(fs.readFileSync(path.join(ROOT, file), 'utf8'), /Practice only.*call 112/, file);
     }
     const entry = { entryType: 'work', task: 'cooking', hours: 1, date: '2026-11-20', home: 'h', amount: 5 };
     const pay = { counts: {}, terms: null };

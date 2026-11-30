@@ -6,7 +6,7 @@ Saakshi is a voice work record for household workers in India.
 A worker says what they did, in Hindi, Tamil or English, in the app or, with Twilio set up, on any phone. If they choose, their employer can confirm or dispute it by voice.
 Both people agree the pay and see the same balance. The worker can share a certificate that anyone can check.
 
-**Live demo:** https://haazri-three.vercel.app (the address still uses the project's first name)
+**Live demo:** https://saakshi-app.vercel.app
 
 ![Monthly record: days worked, leave, advance and the amount due](docs/record.png)
 
@@ -30,7 +30,7 @@ Without Docker (Node.js 20.12 or newer): run `npm ci`, then `npm start`. This sa
 
 ## Demo walkthrough for judges
 
-Tap **Demo for judges** on any main screen. You get your own made-up people, so you cannot see or change anyone else's data. Loading the demo signs you out of any account you are using.
+Tap **Demo** on any main screen. You get your own made-up people, so you cannot see or change anyone else's data. Loading the demo signs you out of any account you are using.
 
 1. **Load demo data.** You become **Sunita**, a cook in Pune. Her record for last month with **Mrs Joshi** opens: ₹7,500 for 26 days, with 24 worked, 2 paid leave and a ₹1,000 advance. **₹6,500 is due.** The badge says **Tamper-proof ✅ verified**.
 2. **Tamper test.** One old amount is changed in memory only. The check turns ❌ and names the changed record. The saved record is still verified.
